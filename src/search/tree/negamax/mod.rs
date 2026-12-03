@@ -723,7 +723,7 @@ fn should_static_prune_quiet(
     let Some(eval) = static_eval.corrected else {
         return false;
     };
-    should_futility_prune_quiet(depth, eval, alpha, ordered.score, static_eval.improving)
+    should_futility_prune_quiet(depth, eval, alpha, static_eval.improving)
         || should_prune_late_quiet(depth, searched_moves, ordered.score, static_eval.improving)
 }
 
