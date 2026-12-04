@@ -227,11 +227,9 @@ pub(in crate::search) fn should_futility_prune_quiet(
     depth: u32,
     static_eval: i32,
     alpha: i32,
-    quiet_score: i32,
     improving: bool,
 ) -> bool {
     depth <= FUTILITY_MAX_DEPTH()
-        && quiet_score < COUNTER_MOVE_SCORE
         && static_eval.saturating_add(futility_margin(depth, improving)) <= alpha
 }
 
