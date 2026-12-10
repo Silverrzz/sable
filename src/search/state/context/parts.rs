@@ -8,10 +8,7 @@ use crate::search::{
     constants::MAX_ORDERING_PLY,
     constants::STOP_CHECK_NODE_INTERVAL,
     moves::move_ordering::MoveOrdering,
-    state::{
-        correction_history::CorrectionHistory, position_key::PositionKey,
-        transposition::TranspositionTable,
-    },
+    state::{correction_history::CorrectionHistory, transposition::TranspositionTable},
 };
 
 pub(super) struct SearchClock {
@@ -34,11 +31,6 @@ pub(super) struct SearchControls<'a> {
     pub(super) lazy_stop_flag: Option<&'a AtomicBool>,
     pub(super) ponder_flag: Option<&'a AtomicBool>,
     pub(super) was_pondering: bool,
-}
-
-pub(super) struct RepetitionState {
-    pub(super) game_history: Vec<PositionKey>,
-    pub(super) path_keys: Vec<PositionKey>,
 }
 
 pub(super) struct SearchHeuristics {

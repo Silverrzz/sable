@@ -1,4 +1,8 @@
-use crate::{Board, GameStatus, Move, chess::MoveGenState, evaluation::{DRAW_SCORE, LOSS_SCORE}};
+use crate::{
+    Board, GameStatus, Move,
+    chess::MoveGenState,
+    evaluation::{DRAW_SCORE, LOSS_SCORE},
+};
 
 use super::{
     pruning::{apply_mate_distance_pruning, should_q_delta_prune_capture},
@@ -15,14 +19,14 @@ use crate::search::{
     state::{
         context::SearchContext,
         move_context::MoveContext,
+        position::Position,
         position_key::{PositionKey, position_key},
         transposition::{Bound, TranspositionEntry, rule50_safe_tt_score, score_from_tt},
     },
 };
 
 pub(in crate::search) fn quiescence(
-    board: &Board,
-    repetition: bool,
+    position: &mut Position,
     mut alpha: i32,
     mut beta: i32,
     move_context: MoveContext,
@@ -30,20 +34,21 @@ pub(in crate::search) fn quiescence(
     context: &mut SearchContext<'_>,
     ply: u16,
 ) -> Option<SearchOutcome> {
+    let repetition = position.repetition();
     context.enter_node(ply);
     context.clear_static_eval_at_ply(ply);
     if context.should_stop() {
         return None;
     }
-    let movegen = MoveGenState::new(board);
-    if let Some(score) = immediate_terminal_score(board, &movegen, repetition, ply) {
+    let movegen = MoveGenState::new(position.board());
+    if let Some(score) = immediate_terminal_score(position.board(), &movegen, repetition, ply) {
         return Some(terminal_outcome(score, repetition));
     }
     let in_check = movegen.in_check();
     if let Some(score) = apply_mate_distance_pruning(&mut alpha, &mut beta, ply) {
         return Some(terminal_outcome(score, false));
     }
-    let key = position_key(board);
+    let key = position_key(position.board());
     let use_tt = !repetition;
     let tt_entry = if use_tt {
         context.transposition_table().probe(key)
@@ -51,7 +56,7 @@ pub(in crate::search) fn quiescence(
         None
     };
     if let Some(entry) = tt_entry
-        && let Some(outcome) = qsearch_tt_cutoff(board, entry, alpha, beta, ply)
+        && let Some(outcome) = qsearch_tt_cutoff(position.board(), entry, alpha, beta, ply)
     {
         return Some(outcome);
     }
@@ -60,9 +65,9 @@ pub(in crate::search) fn quiescence(
         let (score, raw_static_eval) = if in_check {
             (LOSS_SCORE.saturating_add(ply as i32), None)
         } else {
-            let raw = context.evaluate(board);
+            let raw = position.eval();
             (
-                context.corrected_static_eval(board, raw, move_context),
+                context.corrected_static_eval(position.board(), raw, move_context),
                 Some(raw),
             )
         };
@@ -88,9 +93,9 @@ pub(in crate::search) fn quiescence(
     let stand_pat = if in_check {
         None
     } else {
-        let raw_eval = raw_static_eval.unwrap_or_else(|| context.evaluate(board));
+        let raw_eval = raw_static_eval.unwrap_or_else(|| position.eval());
         raw_stand_pat = Some(raw_eval);
-        let stand_pat = context.corrected_static_eval(board, raw_eval, move_context);
+        let stand_pat = context.corrected_static_eval(position.board(), raw_eval, move_context);
         context.record_static_eval_at_ply(ply, stand_pat);
         if stand_pat >= beta {
             qsearch_store(
@@ -112,7 +117,7 @@ pub(in crate::search) fn quiescence(
 
     let pv_move = previous_pv.last().copied();
     let tt_move = tt_entry.and_then(|entry| entry.best_move);
-    let priority_move = priority_move_for_node(board, pv_move, tt_move, in_check);
+    let priority_move = priority_move_for_node(position.board(), pv_move, tt_move, in_check);
     let filter = if in_check {
         MoveFilter::All
     } else {
@@ -120,7 +125,7 @@ pub(in crate::search) fn quiescence(
     };
     let mut moves = MovePicker::new();
     collect_moves_into(
-        board,
+        position.board(),
         &movegen,
         filter,
         priority_move,
@@ -136,7 +141,7 @@ pub(in crate::search) fn quiescence(
     let mut found_move = false;
     let mut searched_moves = 0_u32;
 
-    while let Some(ordered) = moves.next(board, context.ordering()) {
+    while let Some(ordered) = moves.next(position.board(), context.ordering()) {
         found_move = true;
         if in_check && searched_moves >= QSEARCH_MAX_EVASION_MOVES() && Some(ordered.mv) != pv_move
         {
@@ -154,7 +159,7 @@ pub(in crate::search) fn quiescence(
                 ordered.moving_piece,
             )
             && !move_gives_check(
-                board,
+                position.board(),
                 ordered.mv,
                 ordered.moving_piece,
                 Some(captured_piece),
@@ -163,45 +168,28 @@ pub(in crate::search) fn quiescence(
             continue;
         }
 
-        let mut next = board.clone();
-        crate::chess::play_generated_move_unchecked(
-            &mut next,
-            ordered.mv,
-            ordered.moving_piece,
-            ordered.captured_piece,
-        );
-        let next_key = position_key(&next);
-        context.transposition_table().prefetch(next_key);
-        let next_repetition = context.push_position(&next, next_key);
-        context.push_eval_state(
-            board,
-            ordered.mv,
-            ordered.moving_piece,
-            ordered.captured_piece,
-        );
+        position.make_move(ordered.mv, ordered.moving_piece, ordered.captured_piece);
+        context
+            .transposition_table()
+            .prefetch(position_key(position.board()));
         let child_move_context = move_context.after_move(ordered.mv, ordered.moving_piece);
         let child_pv = if Some(ordered.mv) == pv_move && !previous_pv.is_empty() {
             &previous_pv[..previous_pv.len() - 1]
         } else {
             &[]
         };
-        let Some(child) = quiescence(
-            &next,
-            next_repetition,
+        let child = quiescence(
+            position,
             -beta,
             -alpha,
             child_move_context,
             child_pv,
             context,
             ply + 1,
-        ) else {
-            context.pop_eval_state();
-            context.pop_position(next_key);
-            return None;
-        };
+        );
+        position.unmake_move();
+        let child = child?;
         searched_moves += 1;
-        context.pop_eval_state();
-        context.pop_position(next_key);
         let child_score = -child.score;
         let raised_alpha = is_better_score(child_score, child.repetition_draw, &best);
         if raised_alpha {
@@ -230,7 +218,7 @@ pub(in crate::search) fn quiescence(
         }
         Some(best)
     } else if let Some(stand_pat) = stand_pat {
-        if crate::chess::status_with_movegen(board, &movegen) == GameStatus::Drawn {
+        if crate::chess::status_with_movegen(position.board(), &movegen) == GameStatus::Drawn {
             return Some(terminal_outcome(DRAW_SCORE, false));
         }
         qsearch_store(
