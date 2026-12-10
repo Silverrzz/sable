@@ -1,4 +1,8 @@
-use crate::{Board, Move, Piece, chess, nnue::Nnue};
+use crate::{
+    Board, Move, Piece,
+    chess::{self, BitBoard},
+    nnue::Nnue,
+};
 
 use super::position_key::{PositionKey, actual_game_repetition_count, is_repetition, position_key};
 use crate::search::constants::MAX_ORDERING_PLY;
@@ -11,8 +15,8 @@ struct PositionState {
 
 /// Board, NNUE and repetition state move together during search.
 pub(in crate::search) struct Position {
-    current: PositionState,
-    previous_states: Vec<PositionState>,
+    states: Vec<PositionState>,
+    ply: usize,
     nnue: Nnue,
     root_repetition_count: u8,
     repetition_keys: Vec<PositionKey>,
@@ -27,13 +31,14 @@ impl Position {
             repetition_keys.push(root_key);
         }
         let root_repetition_count = actual_game_repetition_count(&board, &repetition_keys);
+        let nnue = Nnue::new(&board);
         Self {
-            nnue: Nnue::new(&board),
-            current: PositionState {
+            states: vec![PositionState {
                 board,
                 repetition: false,
-            },
-            previous_states: Vec::with_capacity(MAX_ORDERING_PLY),
+            }; MAX_ORDERING_PLY + 1],
+            ply: 0,
+            nnue,
             root_repetition_count,
             repetition_keys,
         }
@@ -41,90 +46,108 @@ impl Position {
 
     #[inline]
     pub(in crate::search) fn board(&self) -> &Board {
-        &self.current.board
+        &self.states[self.ply].board
     }
 
     #[inline]
     pub(in crate::search) fn previous_board(&self) -> &Board {
-        &self
-            .previous_states
-            .last()
-            .expect("missing previous board")
-            .board
+        &self.states[self.ply - 1].board
     }
 
     #[inline]
     pub(in crate::search) fn eval(&mut self) -> i32 {
-        self.nnue.update(&self.current.board);
-        self.nnue.eval(&self.current.board)
+        let board = &self.states[self.ply].board;
+        self.nnue.update(board);
+        self.nnue.eval(board)
     }
 
     #[inline]
+    pub(in crate::search) fn move_checkers(
+        &self,
+        mv: Move,
+        piece: Piece,
+        captured: Option<Piece>,
+    ) -> BitBoard {
+        crate::search::moves::see::move_checkers(self.board(), mv, piece, captured)
+    }
+
+    #[cfg(test)]
     pub(in crate::search) fn gives_check(
         &self,
         mv: Move,
         piece: Piece,
         captured: Option<Piece>,
     ) -> bool {
-        let side = chess::side_to_move(&self.current.board);
-        if piece == Piece::King && chess::colors(&self.current.board, side).has(mv.to) {
-            // Castling moves both the king and rook; the SEE helper handles single-piece moves.
-            let mut next = self.current.board.clone();
-            chess::play_generated_move_unchecked(&mut next, mv, piece, captured);
-            !chess::checkers(&next).is_empty()
-        } else {
-            crate::search::moves::see::move_gives_check(&self.current.board, mv, piece, captured)
-        }
+        !self.move_checkers(mv, piece, captured).is_empty()
     }
 
-    /// Applies a legal generated move using its cached piece and capture metadata.
     #[inline]
     pub(in crate::search) fn make_move(&mut self, mv: Move, piece: Piece, captured: Option<Piece>) {
-        self.previous_states.push(self.current.clone());
+        self.make_move_with_checkers(mv, piece, captured, None);
+    }
+
+    #[inline]
+    pub(in crate::search) fn make_move_with_checkers(
+        &mut self,
+        mv: Move,
+        piece: Piece,
+        captured: Option<Piece>,
+        checkers: Option<BitBoard>,
+    ) {
         self.nnue
-            .make_move(&self.current.board, mv, piece, captured);
-        chess::play_generated_move_unchecked(&mut self.current.board, mv, piece, captured);
-        let key = position_key(&self.current.board);
-        self.current.repetition = is_repetition(
+            .make_move(&self.states[self.ply].board, mv, piece, captured);
+        let ply = self.ply + 1;
+        if ply == self.states.len() {
+            self.states.push(self.states[self.ply].clone());
+        } else {
+            let (parents, children) = self.states.split_at_mut(ply);
+            children[0].board.clone_from(&parents[self.ply].board);
+        }
+        let next = &mut self.states[ply];
+        chess::play_generated_move_unchecked(&mut next.board, mv, piece, captured, checkers);
+        let key = position_key(&next.board);
+        next.repetition = is_repetition(
             key,
-            chess::halfmove_clock(&self.current.board),
+            chess::halfmove_clock(&next.board),
             &self.repetition_keys,
         );
         self.repetition_keys.push(key);
+        self.ply = ply;
     }
 
     #[inline]
     pub(in crate::search) fn unmake_move(&mut self) {
-        let previous = self
-            .previous_states
-            .pop()
-            .expect("missing previous position");
         self.nnue.unmake_move();
         self.repetition_keys
             .pop()
             .expect("missing move repetition key");
-        self.current = previous;
+        self.ply -= 1;
     }
 
     #[inline]
     pub(in crate::search) fn make_null_move(&mut self) {
-        let next = chess::null_move(&self.current.board).expect("cannot make a null move in check");
-        self.previous_states.push(self.current.clone());
-        self.current.board = next;
-        // Null moves leave the real-move repetition path and NNUE cursor unchanged.
+        let board = chess::null_move(self.board()).expect("cannot make a null move in check");
+        let state = PositionState {
+            board,
+            repetition: self.repetition(),
+        };
+        let ply = self.ply + 1;
+        if ply == self.states.len() {
+            self.states.push(state);
+        } else {
+            self.states[ply] = state;
+        }
+        self.ply = ply;
     }
 
     #[inline]
     pub(in crate::search) fn unmake_null_move(&mut self) {
-        self.current = self
-            .previous_states
-            .pop()
-            .expect("missing previous position");
+        self.ply -= 1;
     }
 
     #[inline]
     pub(in crate::search) fn repetition(&self) -> bool {
-        self.current.repetition
+        self.states[self.ply].repetition
     }
 
     pub(in crate::search) fn repetition_keys(&self) -> &[PositionKey] {
@@ -238,7 +261,7 @@ mod tests {
         assert_eq!(position.board(), &original);
         assert_eq!(position.repetition_keys(), keys);
         assert_eq!(position.eval(), eval);
-        assert!(position.previous_states.is_empty());
+        assert_eq!(position.ply, 0);
     }
 
     #[test]
@@ -309,7 +332,7 @@ mod tests {
             );
             assert_eq!(position.board(), &original);
             assert_eq!(position.repetition_keys(), keys);
-            assert!(position.previous_states.is_empty());
+            assert_eq!(position.ply, 0);
             assert!(!position.repetition());
             assert_eq!(position.eval(), eval);
             assert_fresh_eval(&mut position);

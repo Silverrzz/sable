@@ -13,7 +13,7 @@ use crate::search::{
     moves::{
         move_generation::{MoveFilter, collect_moves_into, priority_move_for_node},
         move_ordering::MovePicker,
-        see::move_gives_check,
+        see::move_checkers,
     },
     root::outcome::{SearchOutcome, is_better_score, parent_outcome, terminal_outcome},
     state::{
@@ -147,7 +147,7 @@ pub(in crate::search) fn quiescence(
         {
             continue;
         }
-        if !in_check
+        let checkers = if !in_check
             && Some(ordered.mv) != pv_move
             && let Some(stand_pat) = stand_pat
             && let Some(captured_piece) = ordered.captured_piece
@@ -158,17 +158,27 @@ pub(in crate::search) fn quiescence(
                 ordered.mv.promotion,
                 ordered.moving_piece,
             )
-            && !move_gives_check(
+        {
+            let checkers = move_checkers(
                 position.board(),
                 ordered.mv,
                 ordered.moving_piece,
                 Some(captured_piece),
-            )
-        {
-            continue;
-        }
+            );
+            if checkers.is_empty() {
+                continue;
+            }
+            Some(checkers)
+        } else {
+            None
+        };
 
-        position.make_move(ordered.mv, ordered.moving_piece, ordered.captured_piece);
+        position.make_move_with_checkers(
+            ordered.mv,
+            ordered.moving_piece,
+            ordered.captured_piece,
+            checkers,
+        );
         context
             .transposition_table()
             .prefetch(position_key(position.board()));

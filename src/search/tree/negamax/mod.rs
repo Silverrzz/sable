@@ -20,7 +20,7 @@ use crate::search::{
         move_generation::{MoveFilter, collect_moves_into, priority_move_for_node},
         move_ordering::{MovePicker, ScoredMove},
         see::{
-            move_gives_check, static_exchange_eval_for_move, static_exchange_eval_for_quiet_move,
+            move_checkers, static_exchange_eval_for_move, static_exchange_eval_for_quiet_move,
         },
     },
     root::outcome::{SearchOutcome, is_better_score, parent_outcome, terminal_outcome},
@@ -339,9 +339,12 @@ pub(in crate::search) fn negamax(
             captures_tried += 1;
             continue;
         }
-        let gives_check = capture_prune.gives_check.unwrap_or_else(|| {
-            position.gives_check(ordered.mv, ordered.moving_piece, ordered.captured_piece)
+        let checkers = capture_prune.checkers.or_else(|| {
+            ordered.is_quiet.then(|| {
+                position.move_checkers(ordered.mv, ordered.moving_piece, ordered.captured_piece)
+            })
         });
+        let gives_check = checkers.is_some_and(|checkers| !checkers.is_empty());
         if should_static_prune_quiet(
             static_eval,
             depth,
@@ -432,7 +435,12 @@ pub(in crate::search) fn negamax(
             )
         };
 
-        position.make_move(ordered.mv, ordered.moving_piece, ordered.captured_piece);
+        position.make_move_with_checkers(
+            ordered.mv,
+            ordered.moving_piece,
+            ordered.captured_piece,
+            checkers,
+        );
         context
             .transposition_table()
             .prefetch(position_key(position.board()));
@@ -596,7 +604,7 @@ pub(in crate::search) fn negamax(
 }
 
 struct SeeCapturePruneResult {
-    gives_check: Option<bool>,
+    checkers: Option<crate::chess::BitBoard>,
     pruned: bool,
 }
 
@@ -612,19 +620,19 @@ fn see_capture_prune(
 ) -> SeeCapturePruneResult {
     if in_check || needs_full_mate_search || Some(ordered.mv) == pv_move {
         return SeeCapturePruneResult {
-            gives_check: None,
+            checkers: None,
             pruned: false,
         };
     }
     let Some(captured_piece) = ordered.captured_piece else {
         return SeeCapturePruneResult {
-            gives_check: None,
+            checkers: None,
             pruned: false,
         };
     };
     if !can_try_see_pruning(depth, is_pv_node, captures_tried) {
         return SeeCapturePruneResult {
-            gives_check: None,
+            checkers: None,
             pruned: false,
         };
     }
@@ -638,19 +646,19 @@ fn see_capture_prune(
     });
     if !is_see_prune_candidate(depth, is_pv_node, captures_tried, see) {
         return SeeCapturePruneResult {
-            gives_check: None,
+            checkers: None,
             pruned: false,
         };
     }
-    let gives_check = move_gives_check(
+    let checkers = move_checkers(
         board,
         ordered.mv,
         ordered.moving_piece,
         Some(captured_piece),
     );
     SeeCapturePruneResult {
-        gives_check: Some(gives_check),
-        pruned: !gives_check,
+        checkers: Some(checkers),
+        pruned: checkers.is_empty(),
     }
 }
 

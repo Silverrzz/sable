@@ -97,14 +97,16 @@ impl Board {
         } else {
             piece_on(self, mv.to).map(|piece| (piece, mv.to))
         };
-        self.apply_move_unchecked_with_metadata(mv, moving_piece, is_castle, captured);
+        self.apply_move_unchecked_with_metadata(mv, moving_piece, is_castle, captured, None);
     }
 
+    #[inline(always)]
     fn apply_generated_move_unchecked(
         &mut self,
         mv: Move,
         moving_piece: Piece,
         captured_piece: Option<Piece>,
+        checkers: Option<BitBoard>,
     ) {
         let side = self.side_to_move;
         let is_castle = moving_piece == Piece::King && self.colors[side as usize].has(mv.to);
@@ -118,15 +120,17 @@ impl Board {
             };
             (piece, square)
         });
-        self.apply_move_unchecked_with_metadata(mv, moving_piece, is_castle, captured);
+        self.apply_move_unchecked_with_metadata(mv, moving_piece, is_castle, captured, checkers);
     }
 
+    #[inline(always)]
     fn apply_move_unchecked_with_metadata(
         &mut self,
         mv: Move,
         moving_piece: Piece,
         is_castle: bool,
         captured: Option<(Piece, Square)>,
+        checkers: Option<BitBoard>,
     ) {
         let side = self.side_to_move;
         let enemy = !side;
@@ -148,11 +152,9 @@ impl Board {
         }
 
         self.toggle_side_to_move();
-        self.checkers = attackers_to(
-            self,
-            self.king_squares[self.side_to_move as usize],
-            !self.side_to_move,
-        );
+        self.checkers = checkers.unwrap_or_else(|| {
+            attackers_to(self, self.king_squares[self.side_to_move as usize], !self.side_to_move)
+        });
     }
 
     fn advance_clocks(&mut self, side: Color, moving_piece: Piece, capture: bool) {
@@ -687,8 +689,9 @@ pub(crate) fn play_generated_move_unchecked(
     mv: Move,
     moving_piece: Piece,
     captured_piece: Option<Piece>,
+    checkers: Option<BitBoard>,
 ) {
-    board.apply_generated_move_unchecked(mv, moving_piece, captured_piece);
+    board.apply_generated_move_unchecked(mv, moving_piece, captured_piece, checkers);
 }
 
 #[inline]
