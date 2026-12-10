@@ -48,6 +48,7 @@ pub(in crate::search) fn static_exchange_eval_for_quiet_move(
     static_exchange_eval_on_target(mv.to, moving_piece, 0, !side, &mut parts)
 }
 
+#[inline(always)]
 pub(in crate::search) fn move_gives_check(
     board: &Board,
     mv: Move,
@@ -97,6 +98,7 @@ pub(in crate::search) fn static_exchange_eval_capture(
     )
 }
 
+#[inline(always)]
 fn parts_after_move(
     board: &Board,
     side: Color,
