@@ -1,4 +1,4 @@
-mod genfens;
+mod datagen;
 mod uci;
 
 use anyhow::{Context, Result, bail};
@@ -45,6 +45,7 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Command {
     Uci,
+    Datagen(datagen::internal::Args),
     Perft {
         #[arg(long, default_value_t = 5)]
         depth: u32,
@@ -71,6 +72,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command.unwrap_or_else(command_from_env) {
         Command::Uci => uci::run_uci_loop(),
+        Command::Datagen(args) => datagen::internal::run(args),
         Command::Perft { depth, fen } => run_perft(depth, fen),
         Command::Bench => run_bench(),
         Command::Vbench { count } => run_verbose_bench(count),
@@ -143,7 +145,7 @@ fn run_protocol_script(commands: Vec<String>) -> Result<()> {
             continue;
         }
         if command.starts_with("genfens ") {
-            genfens::run_command(command, &mut engine)?;
+            datagen::genfens::run_command(command, &mut engine)?;
             continue;
         }
         bail!("unsupported protocol script command: {command}");

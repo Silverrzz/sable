@@ -11,6 +11,7 @@ use-bmi2 = []
 anyhow = "1"
 arrayvec = "0.7"
 clap = { version = "4", features = ["derive"] }
+viriformat = "2.0.1"
 
 [profile.release]
 lto = "fat"

@@ -30,7 +30,7 @@ struct GenfensArgs {
 }
 
 #[derive(Clone, Copy)]
-struct PlyRange {
+pub(super) struct PlyRange {
     min: u32,
     max: u32,
 }
@@ -95,7 +95,7 @@ fn parse_nonzero_usize(raw: &str, label: &str) -> Result<usize> {
     Ok(value)
 }
 
-fn parse_ply_range(raw: &str) -> Result<PlyRange> {
+pub(super) fn parse_ply_range(raw: &str) -> Result<PlyRange> {
     let Some((min, max)) = raw.split_once('-') else {
         let plies = raw
             .parse::<u32>()
@@ -118,7 +118,7 @@ fn parse_ply_range(raw: &str) -> Result<PlyRange> {
     Ok(PlyRange { min, max })
 }
 
-fn load_start_positions(book: &str) -> Result<Vec<String>> {
+pub(super) fn load_start_positions(book: &str) -> Result<Vec<String>> {
     if book.eq_ignore_ascii_case("none") {
         return Ok(vec!["startpos".to_owned()]);
     }
@@ -168,7 +168,7 @@ fn epd_integer_operand(tokens: &[&str], opcode: &str) -> Option<u32> {
     })
 }
 
-fn generate_opening(
+pub(super) fn generate_opening(
     starts: &[String],
     plies: PlyRange,
     rng: &mut SplitMix64,
@@ -209,16 +209,16 @@ fn play_random_plies(engine: &mut Engine, plies: u32, rng: &mut SplitMix64) {
     }
 }
 
-struct SplitMix64 {
+pub(super) struct SplitMix64 {
     state: u64,
 }
 
 impl SplitMix64 {
-    fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         Self { state: seed }
     }
 
-    fn next_u64(&mut self) -> u64 {
+    pub(super) fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9e3779b97f4a7c15);
         let mut z = self.state;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
