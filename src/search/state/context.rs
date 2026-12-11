@@ -6,18 +6,14 @@ use std::{
 use crate::Board;
 
 use super::{
-    correction_history::CorrectionHistory,
-    move_context::MoveContext,
-    position::Position,
+    correction_history::CorrectionHistory, move_context::MoveContext, position::Position,
     transposition::TranspositionTable,
 };
 use crate::search::{constants::*, moves::move_ordering::MoveOrdering};
 
 mod parts;
 
-use parts::{
-    NodeCounters, SearchClock, SearchControls, SearchHeuristics,
-};
+use parts::{NodeCounters, SearchClock, SearchControls, SearchHeuristics};
 
 pub(in crate::search) struct SearchContext<'a> {
     clock: SearchClock,
@@ -153,17 +149,31 @@ impl<'a> SearchContext<'a> {
             .corrected_eval(board, raw_eval, move_context)
     }
 
+    pub(in crate::search) fn update_continuation_correction(
+        &mut self,
+        board: &Board,
+        context: MoveContext,
+        depth: u32,
+        diff: i64,
+    ) {
+        self.heuristics.correction_history.update_continuation(
+            crate::chess::side_to_move(board),
+            context,
+            depth,
+            diff,
+        );
+    }
+
     pub(in crate::search) fn update_correction_history(
         &mut self,
         board: &Board,
-        move_context: MoveContext,
         raw_eval: i32,
         score: i32,
         depth: u32,
     ) {
         self.heuristics
             .correction_history
-            .update(board, move_context, raw_eval, score, depth);
+            .update(board, raw_eval, score, depth);
     }
 
     /// moves persistent tables out without cloning

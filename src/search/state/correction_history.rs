@@ -9,7 +9,6 @@ use crate::search::{
     moves::board_moves::{en_passant_target, is_en_passant},
 };
 
-const CORRECTION_CONTINUATION_SIZE: usize = 2 * 6 * 64;
 const CORRECTION_UPDATE_SCALE_DIVISOR: i32 = 128;
 const PAIRED_CONTINUATION_SIZE: usize = 2 * 6 * 64 * 6 * 64;
 const MAX_CONTINUATION_CORRECTION: i32 = 1024;
@@ -20,8 +19,6 @@ pub(in crate::search) struct CorrectionHistory {
     minor: Vec<i32>,
     non_pawn_white: Vec<i32>,
     non_pawn_black: Vec<i32>,
-    continuation_previous: Vec<i32>,
-    continuation_same_side: Vec<i32>,
     continuation: Vec<i16>,
 }
 
@@ -32,8 +29,6 @@ impl Default for CorrectionHistory {
             minor: vec![0; 2 * CORRECTION_HISTORY_BUCKETS],
             non_pawn_white: vec![0; 2 * CORRECTION_HISTORY_BUCKETS],
             non_pawn_black: vec![0; 2 * CORRECTION_HISTORY_BUCKETS],
-            continuation_previous: vec![0; CORRECTION_CONTINUATION_SIZE],
-            continuation_same_side: vec![0; CORRECTION_CONTINUATION_SIZE],
             continuation: vec![0; PAIRED_CONTINUATION_SIZE],
         }
     }
@@ -45,8 +40,6 @@ impl CorrectionHistory {
         decay_correction_table(&mut self.minor);
         decay_correction_table(&mut self.non_pawn_white);
         decay_correction_table(&mut self.non_pawn_black);
-        decay_correction_table(&mut self.continuation_previous);
-        decay_correction_table(&mut self.continuation_same_side);
     }
 
     pub(in crate::search) fn corrected_eval(
@@ -65,18 +58,10 @@ impl CorrectionHistory {
     pub(in crate::search) fn update(
         &mut self,
         board: &Board,
-        move_context: MoveContext,
         raw_eval: i32,
         score: i32,
         depth: u32,
     ) {
-        if let Some(index) =
-            paired_continuation_index(crate::chess::side_to_move(board), move_context)
-        {
-            let diff =
-                i64::from(score) - i64::from(self.corrected_eval(board, raw_eval, move_context));
-            update_continuation_correction(&mut self.continuation[index], depth, diff);
-        }
         let target = score.saturating_sub(raw_eval).clamp(
             -MAX_CORRECTION_HISTORY_SCORE(),
             MAX_CORRECTION_HISTORY_SCORE(),
@@ -104,20 +89,17 @@ impl CorrectionHistory {
             target,
             scaled_update_weight(weight, CORRECTION_HISTORY_NON_PAWN_UPDATE_SCALE()),
         );
-        if let Some(previous) = move_context.previous {
-            update_correction_value(
-                &mut self.continuation_previous[continuation_correction_index(side, previous)],
-                target,
-                scaled_update_weight(weight, CORRECTION_HISTORY_PREVIOUS_UPDATE_SCALE()),
-            );
-        }
-        if let Some(previous_same_side) = move_context.previous_same_side {
-            update_correction_value(
-                &mut self.continuation_same_side
-                    [continuation_correction_index(side, previous_same_side)],
-                target,
-                scaled_update_weight(weight, CORRECTION_HISTORY_SAME_SIDE_UPDATE_SCALE()),
-            );
+    }
+
+    pub(in crate::search) fn update_continuation(
+        &mut self,
+        side: Color,
+        context: MoveContext,
+        depth: u32,
+        diff: i64,
+    ) {
+        if let Some(index) = paired_continuation_index(side, context) {
+            update_continuation_correction(&mut self.continuation[index], depth, diff);
         }
     }
 
@@ -149,23 +131,6 @@ impl CorrectionHistory {
             self.non_pawn_black[non_pawn_correction_index(board, side, Color::Black)],
             CORRECTION_HISTORY_NON_PAWN_WEIGHT(),
         );
-        if let Some(previous) = move_context.previous {
-            add_weighted_correction(
-                &mut sum,
-                &mut weight_sum,
-                self.continuation_previous[continuation_correction_index(side, previous)],
-                CORRECTION_HISTORY_PREVIOUS_WEIGHT(),
-            );
-        }
-        if let Some(previous_same_side) = move_context.previous_same_side {
-            add_weighted_correction(
-                &mut sum,
-                &mut weight_sum,
-                self.continuation_same_side
-                    [continuation_correction_index(side, previous_same_side)],
-                CORRECTION_HISTORY_SAME_SIDE_WEIGHT(),
-            );
-        }
         let correction = if weight_sum == 0 { 0 } else { sum / weight_sum };
         let continuation =
             paired_continuation_index(crate::chess::side_to_move(board), move_context)

@@ -517,13 +517,37 @@ pub(in crate::search) fn negamax(
         Bound::Exact
     };
     let best_move = stack.pv.last().copied();
+    let correction_move = if bound == Bound::Upper { None } else { best_move };
+    if use_tt
+        && !best.repetition_draw
+        && correction_move.is_none_or(|mv| {
+            crate::search::state::correction_history::is_quiet_correction_move(position.board(), mv)
+        })
+    {
+        let raw_eval = static_eval.raw.unwrap_or_else(|| position.eval());
+        let corrected_eval =
+            context.corrected_static_eval(position.board(), raw_eval, move_context);
+        let compatible = match bound {
+            Bound::Exact => true,
+            Bound::Lower => best.score >= corrected_eval,
+            Bound::Upper => best.score <= corrected_eval,
+        };
+        if compatible {
+            context.update_continuation_correction(
+                position.board(),
+                move_context,
+                depth,
+                i64::from(best.score) - i64::from(corrected_eval),
+            );
+        }
+    }
     if use_tt
         && !best.repetition_draw
         && let Some(raw_eval) = static_eval.raw
         && let Some(corrected_eval) = static_eval.corrected
         && should_update_correction_history(position.board(), best_move, bound, corrected_eval, best.score)
     {
-        context.update_correction_history(position.board(), move_context, raw_eval, best.score, depth);
+        context.update_correction_history(position.board(), raw_eval, best.score, depth);
     }
     if use_tt && !best.repetition_draw {
         context.transposition_table().store(
