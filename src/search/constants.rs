@@ -101,6 +101,8 @@ macro_rules! define_tunable_parameters {
 }
 
 define_tunable_parameters!(
+    (CONTINUATION_CORRECTION_WEIGHT, continuation_correction_weight_parameter, i32, 62, 0, 256, 8.0),
+    (CONTINUATION_CORRECTION_BONUS_SCALE, continuation_correction_bonus_scale_parameter, i64, 129, 0, 512, 16.0),
     (MAX_CORRECTION_HISTORY_SCORE, max_correction_history_score_parameter, i32, 521, 402, 670, 54.0),
     (CORRECTION_HISTORY_MINOR_WEIGHT, correction_history_minor_weight_parameter, i32, 224, 157, 261, 21.0),
     (CORRECTION_HISTORY_NON_PAWN_WEIGHT, correction_history_non_pawn_weight_parameter, i32, 363, 258, 430, 34.0),
@@ -198,6 +200,8 @@ define_tunable_parameters!(
 );
 
 static SPSA_PARAMETERS: &[fn() -> &'static TunableParameter] = &[
+    continuation_correction_weight_parameter,
+    continuation_correction_bonus_scale_parameter,
     max_correction_history_score_parameter,
     correction_history_minor_weight_parameter,
     correction_history_non_pawn_weight_parameter,

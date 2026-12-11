@@ -11,6 +11,8 @@ use crate::search::{
 
 const CORRECTION_CONTINUATION_SIZE: usize = 2 * 6 * 64;
 const CORRECTION_UPDATE_SCALE_DIVISOR: i32 = 128;
+const PAIRED_CONTINUATION_SIZE: usize = 2 * 6 * 64 * 6 * 64;
+const MAX_CONTINUATION_CORRECTION: i32 = 1024;
 
 #[derive(Clone, Debug)]
 pub(in crate::search) struct CorrectionHistory {
@@ -20,6 +22,7 @@ pub(in crate::search) struct CorrectionHistory {
     non_pawn_black: Vec<i32>,
     continuation_previous: Vec<i32>,
     continuation_same_side: Vec<i32>,
+    continuation: Vec<i16>,
 }
 
 impl Default for CorrectionHistory {
@@ -31,6 +34,7 @@ impl Default for CorrectionHistory {
             non_pawn_black: vec![0; 2 * CORRECTION_HISTORY_BUCKETS],
             continuation_previous: vec![0; CORRECTION_CONTINUATION_SIZE],
             continuation_same_side: vec![0; CORRECTION_CONTINUATION_SIZE],
+            continuation: vec![0; PAIRED_CONTINUATION_SIZE],
         }
     }
 }
@@ -66,6 +70,13 @@ impl CorrectionHistory {
         score: i32,
         depth: u32,
     ) {
+        if let Some(index) =
+            paired_continuation_index(crate::chess::side_to_move(board), move_context)
+        {
+            let diff =
+                i64::from(score) - i64::from(self.corrected_eval(board, raw_eval, move_context));
+            update_continuation_correction(&mut self.continuation[index], depth, diff);
+        }
         let target = score.saturating_sub(raw_eval).clamp(
             -MAX_CORRECTION_HISTORY_SCORE(),
             MAX_CORRECTION_HISTORY_SCORE(),
@@ -155,8 +166,34 @@ impl CorrectionHistory {
                 CORRECTION_HISTORY_SAME_SIDE_WEIGHT(),
             );
         }
-        if weight_sum == 0 { 0 } else { sum / weight_sum }
+        let correction = if weight_sum == 0 { 0 } else { sum / weight_sum };
+        let continuation =
+            paired_continuation_index(crate::chess::side_to_move(board), move_context)
+                .map_or(0, |index| i32::from(self.continuation[index]));
+        correction + CONTINUATION_CORRECTION_WEIGHT() * continuation / MAX_CONTINUATION_CORRECTION
     }
+}
+
+#[inline]
+fn paired_continuation_index(side: Color, context: MoveContext) -> Option<usize> {
+    let previous = context.previous_same_side?;
+    let current = context.previous?;
+    Some(
+        (continuation_correction_index(side as usize, previous) * 6 + current.piece as usize) * 64
+            + current.mv.to as usize,
+    )
+}
+
+#[inline]
+fn update_continuation_correction(entry: &mut i16, depth: u32, diff: i64) {
+    let bonus = (diff * i64::from(depth) * CONTINUATION_CORRECTION_BONUS_SCALE()
+        / i64::from(MAX_CONTINUATION_CORRECTION))
+    .clamp(
+        -i64::from(MAX_CONTINUATION_CORRECTION / 4),
+        i64::from(MAX_CONTINUATION_CORRECTION / 4),
+    ) as i32;
+    let decay = i32::from(*entry) * bonus.abs() / MAX_CONTINUATION_CORRECTION;
+    *entry += (bonus - decay) as i16;
 }
 
 pub(in crate::search) fn should_update_correction_history(
