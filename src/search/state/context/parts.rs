@@ -8,7 +8,10 @@ use crate::search::{
     constants::MAX_ORDERING_PLY,
     constants::STOP_CHECK_NODE_INTERVAL,
     moves::move_ordering::MoveOrdering,
-    state::{correction_history::CorrectionHistory, transposition::TranspositionTable},
+    state::{
+        correction_history::CorrectionHistory,
+        transposition::TranspositionTable,
+    },
 };
 
 pub(super) struct SearchClock {

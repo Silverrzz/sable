@@ -28,12 +28,7 @@ pub(in crate::search) fn search_root_multi_pv_iteration(
     context.refresh_static_eval_at_ply(position, MoveContext::default(), 0);
     let root_repetitions = position.root_repetition_count();
     let previous_best = previous_results.first().map(|result| result.mv);
-    let moves = ordered_root_moves(
-        position.board(),
-        candidate_moves,
-        previous_best,
-        context.ordering(),
-    );
+    let moves = ordered_root_moves(position.board(), candidate_moves, previous_best, context.ordering());
     let mut results = Vec::with_capacity(moves.len());
 
     for (move_index, ordered) in moves.into_iter().enumerate() {

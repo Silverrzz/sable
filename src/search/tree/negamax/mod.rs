@@ -344,7 +344,7 @@ pub(in crate::search) fn negamax(
         }
         let checkers = capture_prune.checkers.or_else(|| {
             ordered.is_quiet.then(|| {
-                position.move_checkers(ordered.mv, ordered.moving_piece, ordered.captured_piece)
+                move_checkers(position.board(), ordered.mv, ordered.moving_piece, ordered.captured_piece)
             })
         });
         let gives_check = checkers.is_some_and(|checkers| !checkers.is_empty());
@@ -408,7 +408,7 @@ pub(in crate::search) fn negamax(
             } else if !is_pv_node && singular_beta >= beta {
                 return Some(terminal_outcome(singular_beta, false));
             } else if tt_score >= beta {
-                -2
+               -2
             } else {
                 0
             }
@@ -428,12 +428,7 @@ pub(in crate::search) fn negamax(
                 gives_check,
                 static_eval.improving,
                 || {
-                    context.ordering().reduction_adjustment(
-                        position.board(),
-                        ordered.mv,
-                        move_context,
-                        ply,
-                    )
+                    context.ordering().reduction_adjustment(position.board(), ordered.mv, move_context, ply)
                 },
             )
         };
@@ -574,21 +569,9 @@ pub(in crate::search) fn negamax(
         && !best.repetition_draw
         && let Some(raw_eval) = static_eval.raw
         && let Some(corrected_eval) = static_eval.corrected
-        && should_update_correction_history(
-            position.board(),
-            best_move,
-            bound,
-            corrected_eval,
-            best.score,
-        )
+        && should_update_correction_history(position.board(), best_move, bound, corrected_eval, best.score)
     {
-        context.update_correction_history(
-            position.board(),
-            move_context,
-            raw_eval,
-            best.score,
-            depth,
-        );
+        context.update_correction_history(position.board(), move_context, raw_eval, best.score, depth);
     }
     if use_tt && !best.repetition_draw {
         context.transposition_table().store(
@@ -716,14 +699,9 @@ fn record_cutoff_and_failures(
 ) {
     let side = crate::chess::side_to_move(board);
     if ordered.is_quiet {
-        context.ordering_mut().record_quiet_cutoff(
-            board,
-            side,
-            ordered.mv,
-            move_context,
-            depth,
-            ply,
-        );
+        context
+            .ordering_mut()
+            .record_quiet_cutoff(board, side, ordered.mv, move_context, depth, ply);
     } else if let Some(captured_piece) = ordered.captured_piece {
         context.ordering_mut().record_capture_cutoff(
             side,
@@ -739,14 +717,16 @@ fn record_cutoff_and_failures(
             break;
         }
         if candidate.is_quiet() {
-            context.ordering_mut().record_quiet_failure(
-                board,
-                side,
-                move_context,
-                candidate.mv,
-                candidate.moving_piece,
-                depth,
-            );
+            context
+                .ordering_mut()
+                .record_quiet_failure(
+                    board,
+                    side,
+                    move_context,
+                    candidate.mv,
+                    candidate.moving_piece,
+                    depth,
+                );
         } else if let Some(captured_piece) = candidate.captured_piece {
             context.ordering_mut().record_capture_failure(
                 side,

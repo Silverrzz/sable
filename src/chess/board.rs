@@ -11,7 +11,7 @@ use super::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FenParseError;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Board {
     pieces: [BitBoard; 6],
     colors: [BitBoard; 2],

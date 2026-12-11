@@ -42,12 +42,7 @@ pub(in crate::search) fn search_root_iteration(
         };
         let mut search_alpha = alpha;
         let pv_move = previous_pv.last().copied();
-        let moves = ordered_root_moves(
-            position.board(),
-            candidate_moves,
-            pv_move,
-            context.ordering(),
-        );
+        let moves = ordered_root_moves(position.board(), candidate_moves, pv_move, context.ordering());
         let is_pv_node = beta > search_alpha.saturating_add(1);
 
         for (searched_moves, ordered) in moves.into_iter().enumerate() {
@@ -145,14 +140,7 @@ pub(in crate::search) fn search_root_child(
             !crate::chess::checkers(position.previous_board()).is_empty(),
             !crate::chess::checkers(position.board()).is_empty(),
             true,
-            || {
-                context.ordering().reduction_adjustment(
-                    position.previous_board(),
-                    ordered.mv,
-                    MoveContext::default(),
-                    0,
-                )
-            },
+            || context.ordering().reduction_adjustment(position.previous_board(), ordered.mv, MoveContext::default(), 0),
         );
         let mut scout = negamax(
             position,

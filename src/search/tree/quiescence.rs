@@ -1,8 +1,4 @@
-use crate::{
-    Board, GameStatus, Move,
-    chess::MoveGenState,
-    evaluation::{DRAW_SCORE, LOSS_SCORE},
-};
+use crate::{Board, GameStatus, Move, chess::MoveGenState, evaluation::{DRAW_SCORE, LOSS_SCORE}};
 
 use super::{
     pruning::{apply_mate_distance_pruning, should_q_delta_prune_capture},

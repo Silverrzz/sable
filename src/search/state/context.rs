@@ -6,14 +6,18 @@ use std::{
 use crate::Board;
 
 use super::{
-    correction_history::CorrectionHistory, move_context::MoveContext, position::Position,
+    correction_history::CorrectionHistory,
+    move_context::MoveContext,
+    position::Position,
     transposition::TranspositionTable,
 };
 use crate::search::{constants::*, moves::move_ordering::MoveOrdering};
 
 mod parts;
 
-use parts::{NodeCounters, SearchClock, SearchControls, SearchHeuristics};
+use parts::{
+    NodeCounters, SearchClock, SearchControls, SearchHeuristics,
+};
 
 pub(in crate::search) struct SearchContext<'a> {
     clock: SearchClock,
