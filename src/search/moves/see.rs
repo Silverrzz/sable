@@ -1,6 +1,6 @@
 use crate::{
     Board, Color, Move, Piece, Square,
-    chess::{BoardParts, Rank},
+    chess::{BitBoard, BoardParts, File, Rank},
     pieces::ALL_PIECES,
 };
 
@@ -48,15 +48,30 @@ pub(in crate::search) fn static_exchange_eval_for_quiet_move(
     static_exchange_eval_on_target(mv.to, moving_piece, 0, !side, &mut parts)
 }
 
-pub(in crate::search) fn move_gives_check(
+#[inline(always)]
+pub(in crate::search) fn move_checkers(
     board: &Board,
     mv: Move,
     moving_piece: Piece,
     captured_piece: Option<Piece>,
-) -> bool {
+) -> BitBoard {
     let side = crate::chess::side_to_move(board);
     let enemy = !side;
     let enemy_king = crate::chess::king(board, enemy);
+    if moving_piece == Piece::King && crate::chess::colors(board, side).has(mv.to) {
+        let rank = Rank::First.relative_to(side);
+        let (king_file, rook_file) = if mv.from.file() < mv.to.file() {
+            (File::G, File::F)
+        } else {
+            (File::C, File::D)
+        };
+        let mut parts = BoardParts::from_board(board);
+        parts.remove_piece(side, Piece::King, mv.from);
+        parts.remove_piece(side, Piece::Rook, mv.to);
+        parts.add_piece(side, Piece::King, Square::new(king_file, rank));
+        parts.add_piece(side, Piece::Rook, Square::new(rook_file, rank));
+        return parts.attackers_to(enemy_king, side);
+    }
     let ep_target = en_passant_target(board, side);
     let captured_square = if is_en_passant(moving_piece, mv, ep_target) {
         Square::new(mv.to.file(), Rank::Fifth.relative_to(side))
@@ -66,7 +81,7 @@ pub(in crate::search) fn move_gives_check(
     let placed_piece = mv.promotion.unwrap_or(moving_piece);
     let captured = captured_piece.map(|piece| (enemy, piece, captured_square));
     let parts = parts_after_move(board, side, moving_piece, mv, placed_piece, captured);
-    !parts.attackers_to(enemy_king, side).is_empty()
+    parts.attackers_to(enemy_king, side)
 }
 
 pub(in crate::search) fn static_exchange_eval_capture(
@@ -97,6 +112,7 @@ pub(in crate::search) fn static_exchange_eval_capture(
     )
 }
 
+#[inline(always)]
 fn parts_after_move(
     board: &Board,
     side: Color,

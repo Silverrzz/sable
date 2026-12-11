@@ -1,10 +1,11 @@
-use crate::{Board, evaluation::DRAW_SCORE};
+use crate::evaluation::DRAW_SCORE;
 
 use crate::search::{
     constants::MAX_PV_LENGTH,
     root::outcome::{SearchOutcome, terminal_outcome},
     state::{
         context::SearchContext,
+        position::Position,
         position_key::{is_repetition, position_key},
         transposition::{Bound, TranspositionEntry, rule50_safe_tt_score, score_from_tt},
     },
@@ -12,7 +13,7 @@ use crate::search::{
 };
 
 pub(super) fn tt_cutoff(
-    board: &Board,
+    position: &Position,
     depth: u32,
     alpha: i32,
     beta: i32,
@@ -21,6 +22,7 @@ pub(super) fn tt_cutoff(
     context: &SearchContext<'_>,
     ply: u16,
 ) -> Option<SearchOutcome> {
+    let board = position.board();
     let entry = tt_entry?;
     if !rule50_safe_tt_score(entry.score, crate::chess::halfmove_clock(board)) {
         return None;
@@ -31,7 +33,7 @@ pub(super) fn tt_cutoff(
 
     let entry_score = score_from_tt(entry.score, ply);
     match entry.bound {
-        Bound::Exact => exact_tt_cutoff(board, depth, is_pv_node, entry, entry_score, context),
+        Bound::Exact => exact_tt_cutoff(position, depth, is_pv_node, entry, entry_score, context),
         Bound::Lower if entry_score >= beta => Some(terminal_outcome(entry_score, false)),
         Bound::Upper if entry_score <= alpha => Some(terminal_outcome(entry_score, false)),
         _ => None,
@@ -39,7 +41,7 @@ pub(super) fn tt_cutoff(
 }
 
 fn exact_tt_cutoff(
-    board: &Board,
+    position: &Position,
     depth: u32,
     is_pv_node: bool,
     entry: TranspositionEntry,
@@ -47,7 +49,7 @@ fn exact_tt_cutoff(
     context: &SearchContext<'_>,
 ) -> Option<SearchOutcome> {
     if is_pv_node {
-        let cutoff_pv = tt_cutoff_pv(board, entry.best_move, context, depth);
+        let cutoff_pv = tt_cutoff_pv(position, entry.best_move, context, depth);
         return match cutoff_pv.status {
             TtPvStatus::Complete => Some(SearchOutcome {
                 score: entry_score,
@@ -79,14 +81,14 @@ enum TtPvStatus {
 }
 
 fn tt_cutoff_pv(
-    board: &Board,
+    position: &Position,
     first_move: Option<crate::Move>,
     context: &SearchContext<'_>,
     depth: u32,
 ) -> TtCutoffPv {
-    let mut board = board.clone();
+    let mut board = position.board().clone();
     let mut next_move = first_move;
-    let mut repetition_keys = context.repetition_keys().to_vec();
+    let mut repetition_keys = position.repetition_keys().to_vec();
     let target_len = depth.min(MAX_PV_LENGTH as u32) as usize;
     let mut pv = Vec::with_capacity(target_len);
     while pv.len() < target_len {

@@ -1,8 +1,8 @@
-use crate::{Board, Move};
+use crate::Move;
 
 use super::super::{
     moves::move_generation::ordered_root_moves,
-    state::{context::SearchContext, move_context::MoveContext},
+    state::{context::SearchContext, move_context::MoveContext, position::Position},
 };
 use super::{
     depth::search_root_child,
@@ -18,17 +18,17 @@ pub(in crate::search) struct RootMoveResult {
 }
 
 pub(in crate::search) fn search_root_multi_pv_iteration(
-    board: &Board,
+    position: &mut Position,
     candidate_moves: &[Move],
     depth: u32,
     previous_results: &[RootMoveResult],
     requested_multi_pv: usize,
     context: &mut SearchContext<'_>,
 ) -> Option<Vec<RootMoveResult>> {
-    context.refresh_static_eval_at_ply(board, MoveContext::default(), 0);
-    let root_repetitions = context.actual_game_repetition_count(board);
+    context.refresh_static_eval_at_ply(position, MoveContext::default(), 0);
+    let root_repetitions = position.root_repetition_count();
     let previous_best = previous_results.first().map(|result| result.mv);
-    let moves = ordered_root_moves(board, candidate_moves, previous_best, context.ordering());
+    let moves = ordered_root_moves(position.board(), candidate_moves, previous_best, context.ordering());
     let mut results = Vec::with_capacity(moves.len());
 
     for (move_index, ordered) in moves.into_iter().enumerate() {
@@ -42,7 +42,7 @@ pub(in crate::search) fn search_root_multi_pv_iteration(
             .unwrap_or(&[]);
         let mv = ordered.mv;
         let child = search_root_child(
-            board,
+            position,
             ordered,
             depth,
             previous_pv,
@@ -54,7 +54,7 @@ pub(in crate::search) fn search_root_multi_pv_iteration(
             context,
         )?;
         let outcome = parent_outcome(mv, child);
-        debug_validate_pv(board, &outcome.pv, "MULTIPV");
+        debug_validate_pv(position.board(), &outcome.pv, "MULTIPV");
         results.push(RootMoveResult {
             mv,
             score: outcome.score,

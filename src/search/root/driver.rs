@@ -8,6 +8,7 @@ use crate::{Board, Move};
 use super::super::{
     state::{
         context::{PersistentSearchState, SearchContext, SearchContextConfig},
+        position::{Position, PositionState},
         position_key::PositionKey,
         transposition::TranspositionTable,
     },
@@ -135,24 +136,25 @@ where
         shared_nodes,
     } = job;
 
+    let mut position_state = PositionState::new(board, game_history);
+    let mut position = Position::new(board.clone(), &mut position_state);
     let mut context = SearchContext::new(SearchContextConfig {
-        root_board: board,
         started,
         hard_time_ms: budget.hard_time_ms,
         node_limit: request.limits.hard_nodes.or(request.limits.nodes),
         soft_node_limit: request.limits.soft_nodes,
         stop_flag,
         ponder_flag,
-        game_history,
         transposition_table,
         search_state,
     });
+    context.refresh_static_eval_at_ply(&mut position, Default::default(), 0);
     context.set_lazy_smp_state(lazy_stop_flag, shared_nodes);
 
     let movegen = crate::chess::MoveGenState::new(board);
     let mut best_move = candidate_moves.first().copied();
     let mut best_score =
-        terminal_score(board, &movegen, false, 0).unwrap_or_else(|| context.evaluate(board));
+        terminal_score(board, &movegen, false, 0).unwrap_or_else(|| position.eval());
     let mut best_pv = Vec::new();
     let mut completed_depth = 0;
     let mut time_manager = IterativeTimeManager::new(&budget);
@@ -174,7 +176,7 @@ where
 
             if requested_multi_pv > 1 {
                 let Some(iteration_results) = search_root_multi_pv_iteration(
-                    board,
+                    &mut position,
                     candidate_moves,
                     depth,
                     &previous_multi_pv,
@@ -217,7 +219,7 @@ where
             }
 
             let Some((iteration_move, iteration_outcome)) = search_root_iteration(
-                board,
+                &mut position,
                 candidate_moves,
                 depth,
                 best_score,
