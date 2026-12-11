@@ -139,6 +139,28 @@ impl MoveOrdering {
         score.clamp(-MAX_HISTORY_SCORE, MAX_HISTORY_SCORE)
     }
 
+    pub(in crate::search) fn quiet_pruning_score(
+        &self,
+        board: &Board,
+        mv: Move,
+        moving_piece: Piece,
+        context: MoveContext,
+    ) -> i32 {
+        let side = crate::chess::side_to_move(board);
+        let mut score = self.history[Self::quiet_history_index(board, side, mv)];
+        let offset = moving_piece as usize * 64 + mv.to as usize;
+        for (distance, previous) in [context.previous, context.previous_same_side]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(previous) = previous {
+                score +=
+                    self.continuation_history[Self::continuation_base(distance, previous) + offset];
+            }
+        }
+        score
+    }
+
     fn continuation_score(&self, move_context: MoveContext, moving_piece: Piece, mv: Move) -> i32 {
         let move_offset = moving_piece as usize * 64 + mv.to as usize;
         let previous = move_context.previous.map(|previous| {
@@ -531,6 +553,14 @@ impl MovePicker {
                 }
                 MovePickerStage::Done => return None,
             }
+        }
+    }
+
+    pub(in crate::search) fn skip_quiets(&mut self) {
+        self.quiet_indices.clear();
+        if self.stage == MovePickerStage::Quiet {
+            self.score_heap.clear();
+            self.stage = MovePickerStage::BadTactical;
         }
     }
 

@@ -101,6 +101,9 @@ macro_rules! define_tunable_parameters {
 }
 
 define_tunable_parameters!(
+    (QUIET_HISTORY_PRUNING_MAX_DEPTH, quiet_history_pruning_max_depth_parameter, u32, 5, 1, 12, 0.5),
+    (QUIET_HISTORY_PRUNING_BASE, quiet_history_pruning_base_parameter, i32, 0, -10000, 0, 256.0),
+    (QUIET_HISTORY_PRUNING_SCALE, quiet_history_pruning_scale_parameter, i32, -2500, -10000, 0, 256.0),
     (MAX_CORRECTION_HISTORY_SCORE, max_correction_history_score_parameter, i32, 521, 402, 670, 54.0),
     (CORRECTION_HISTORY_MINOR_WEIGHT, correction_history_minor_weight_parameter, i32, 224, 157, 261, 21.0),
     (CORRECTION_HISTORY_NON_PAWN_WEIGHT, correction_history_non_pawn_weight_parameter, i32, 363, 258, 430, 34.0),
@@ -198,6 +201,9 @@ define_tunable_parameters!(
 );
 
 static SPSA_PARAMETERS: &[fn() -> &'static TunableParameter] = &[
+    quiet_history_pruning_max_depth_parameter,
+    quiet_history_pruning_base_parameter,
+    quiet_history_pruning_scale_parameter,
     max_correction_history_score_parameter,
     correction_history_minor_weight_parameter,
     correction_history_non_pawn_weight_parameter,

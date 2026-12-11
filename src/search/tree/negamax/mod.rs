@@ -316,6 +316,21 @@ pub(in crate::search) fn negamax(
             continue;
         }
         found_move = true;
+        if ordered.is_quiet
+            && !in_check
+            && best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD
+            && depth <= QUIET_HISTORY_PRUNING_MAX_DEPTH()
+            && context.ordering().quiet_pruning_score(
+                position.board(),
+                ordered.mv,
+                ordered.moving_piece,
+                move_context,
+            ) < QUIET_HISTORY_PRUNING_BASE()
+                + QUIET_HISTORY_PRUNING_SCALE() * (depth * depth) as i32
+        {
+            moves.skip_quiets();
+            continue;
+        }
         let capture_prune = see_capture_prune(
             position.board(),
             ordered,
