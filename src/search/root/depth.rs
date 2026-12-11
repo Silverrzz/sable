@@ -3,10 +3,7 @@ use crate::Move;
 use super::super::{
     constants::*,
     moves::{move_generation::ordered_root_moves, move_ordering::ScoredMove},
-    state::{
-        context::SearchContext, move_context::MoveContext, position::Position,
-        position_key::position_key,
-    },
+    state::{context::SearchContext, move_context::MoveContext, position::Position},
     tree::{negamax::negamax, pruning::late_move_reduction},
 };
 use super::outcome::{SearchOutcome, debug_validate_pv, is_better_root_score, parent_outcome};
@@ -122,10 +119,13 @@ pub(in crate::search) fn search_root_child(
     if context.should_stop() {
         return None;
     }
-    position.make_move(ordered.mv, ordered.moving_piece, ordered.captured_piece);
-    context
-        .transposition_table()
-        .prefetch(position_key(position.board()));
+    position.make_move_with_checkers(
+        ordered.mv,
+        ordered.moving_piece,
+        ordered.captured_piece,
+        None,
+        |key| context.transposition_table().prefetch(key),
+    );
     let child_pv = if Some(ordered.mv) == pv_move && !previous_pv.is_empty() {
         &previous_pv[..previous_pv.len() - 1]
     } else {

@@ -32,11 +32,13 @@ impl Position {
         }
         let root_repetition_count = actual_game_repetition_count(&board, &repetition_keys);
         let nnue = Nnue::new(&board);
+        let mut states = Vec::with_capacity(MAX_ORDERING_PLY + 1);
+        states.push(PositionState {
+            board,
+            repetition: false,
+        });
         Self {
-            states: vec![PositionState {
-                board,
-                repetition: false,
-            }; MAX_ORDERING_PLY + 1],
+            states,
             ply: 0,
             nnue,
             root_repetition_count,
@@ -81,9 +83,9 @@ impl Position {
         !self.move_checkers(mv, piece, captured).is_empty()
     }
 
-    #[inline]
+    #[cfg(test)]
     pub(in crate::search) fn make_move(&mut self, mv: Move, piece: Piece, captured: Option<Piece>) {
-        self.make_move_with_checkers(mv, piece, captured, None);
+        self.make_move_with_checkers(mv, piece, captured, None, |_| {});
     }
 
     #[inline]
@@ -93,9 +95,8 @@ impl Position {
         piece: Piece,
         captured: Option<Piece>,
         checkers: Option<BitBoard>,
+        prefetch: impl FnOnce(PositionKey),
     ) {
-        self.nnue
-            .make_move(&self.states[self.ply].board, mv, piece, captured);
         let ply = self.ply + 1;
         if ply == self.states.len() {
             self.states.push(self.states[self.ply].clone());
@@ -106,12 +107,15 @@ impl Position {
         let next = &mut self.states[ply];
         chess::play_generated_move_unchecked(&mut next.board, mv, piece, captured, checkers);
         let key = position_key(&next.board);
+        prefetch(key);
         next.repetition = is_repetition(
             key,
             chess::halfmove_clock(&next.board),
             &self.repetition_keys,
         );
         self.repetition_keys.push(key);
+        self.nnue
+            .make_move(&self.states[self.ply].board, mv, piece, captured);
         self.ply = ply;
     }
 

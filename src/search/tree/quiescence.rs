@@ -178,10 +178,8 @@ pub(in crate::search) fn quiescence(
             ordered.moving_piece,
             ordered.captured_piece,
             checkers,
+            |key| context.transposition_table().prefetch(key),
         );
-        context
-            .transposition_table()
-            .prefetch(position_key(position.board()));
         let child_move_context = move_context.after_move(ordered.mv, ordered.moving_piece);
         let child_pv = if Some(ordered.mv) == pv_move && !previous_pv.is_empty() {
             &previous_pv[..previous_pv.len() - 1]
