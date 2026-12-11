@@ -147,6 +147,8 @@ define_tunable_parameters!(
     (REVERSE_FUTILITY_MAX_DEPTH, reverse_futility_max_depth_parameter, u32, 5, 1, 12, 1.0),
     (REVERSE_FUTILITY_BASE_MARGIN, reverse_futility_base_margin_parameter, i32, 29, -100, 400, 20.0),
     (REVERSE_FUTILITY_MARGIN_PER_DEPTH, reverse_futility_margin_per_depth_parameter, i32, 64, 0, 300, 15.0),
+    (REVERSE_FUTILITY_IMPROVING_BASE_MARGIN, reverse_futility_improving_base_margin_parameter, i32, -35, -100, 400, 20.0),
+    (REVERSE_FUTILITY_IMPROVING_MARGIN_PER_DEPTH, reverse_futility_improving_margin_per_depth_parameter, i32, 64, 0, 300, 15.0),
     (RAZOR_MAX_DEPTH, razor_max_depth_parameter, u32, 2, 1, 6, 0.5),
     (RAZOR_BASE_MARGIN, razor_base_margin_parameter, i32, 256, 0, 500, 25.0),
     (RAZOR_MARGIN_PER_DEPTH, razor_margin_per_depth_parameter, i32, 72, 0, 300, 15.0),

@@ -178,9 +178,19 @@ pub(in crate::search) fn requires_full_mate_search(alpha: i32, beta: i32) -> boo
 }
 
 #[inline]
-pub(in crate::search) fn reverse_futility_margin(depth: u32) -> i32 {
-    REVERSE_FUTILITY_BASE_MARGIN()
-        + REVERSE_FUTILITY_MARGIN_PER_DEPTH().saturating_mul(depth.min(32) as i32)
+pub(in crate::search) fn reverse_futility_margin(depth: u32, improving: bool) -> i32 {
+    let (base, scale) = if improving {
+        (
+            REVERSE_FUTILITY_IMPROVING_BASE_MARGIN(),
+            REVERSE_FUTILITY_IMPROVING_MARGIN_PER_DEPTH(),
+        )
+    } else {
+        (
+            REVERSE_FUTILITY_BASE_MARGIN(),
+            REVERSE_FUTILITY_MARGIN_PER_DEPTH(),
+        )
+    };
+    base + scale.saturating_mul(depth.min(32) as i32)
 }
 
 #[inline]
@@ -209,11 +219,12 @@ pub(in crate::search) fn should_reverse_futility_prune(
     depth: u32,
     static_eval: i32,
     beta: i32,
+    improving: bool,
 ) -> Option<i32> {
     if depth > REVERSE_FUTILITY_MAX_DEPTH() {
         return None;
     }
-    let score = static_eval.saturating_sub(reverse_futility_margin(depth));
+    let score = static_eval.saturating_sub(reverse_futility_margin(depth, improving));
     (score >= beta).then_some(score)
 }
 
