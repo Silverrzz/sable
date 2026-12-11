@@ -30,6 +30,12 @@ pub(in crate::search) fn internal_iterative_reduction(
 }
 
 #[inline]
+pub(in crate::search) fn base_late_move_reduction(depth: u32, searched_moves: u32) -> i32 {
+    let move_number = searched_moves.saturating_add(1);
+    LMR_BASE() + depth.ilog2() as i32 * move_number.ilog2() as i32 * LMR_DEPTH_MOVE_WEIGHT()
+}
+
+#[inline]
 pub(in crate::search) fn late_move_reduction(
     depth: u32,
     searched_moves: u32,
@@ -48,9 +54,7 @@ pub(in crate::search) fn late_move_reduction(
         return 0;
     }
 
-    let move_number = searched_moves.saturating_add(1);
-    let mut reduction = LMR_BASE()
-        + depth.ilog2() as i32 * move_number.ilog2() as i32 * LMR_DEPTH_MOVE_WEIGHT();
+    let mut reduction = base_late_move_reduction(depth, searched_moves);
     if !is_pv_node {
         reduction += LMR_SCALE;
     }

@@ -4,12 +4,12 @@ use crate::{Board, Move, chess::MoveGenState};
 
 use super::{
     pruning::{
-        apply_mate_distance_pruning, can_try_see_pruning, can_use_static_eval,
-        can_use_static_eval_pruning, internal_iterative_reduction, is_see_prune_candidate,
-        is_sparse_pawnless_endgame, is_zugzwang_prone, late_move_reduction, null_move_reduction,
-        requires_full_mate_search, should_futility_prune_quiet, should_prune_late_quiet,
-        should_reverse_futility_prune, should_try_null_move, should_try_razoring,
-        should_verify_null_move,
+        apply_mate_distance_pruning, base_late_move_reduction, can_try_see_pruning,
+        can_use_static_eval, can_use_static_eval_pruning, internal_iterative_reduction,
+        is_see_prune_candidate, is_sparse_pawnless_endgame, is_zugzwang_prone, late_move_reduction,
+        null_move_reduction, requires_full_mate_search, should_futility_prune_quiet,
+        should_prune_late_quiet, should_reverse_futility_prune, should_try_null_move,
+        should_try_razoring, should_verify_null_move,
     },
     quiescence::quiescence,
     scoring::immediate_terminal_score,
@@ -676,7 +676,9 @@ fn should_static_prune_quiet(
     let Some(eval) = static_eval.corrected else {
         return false;
     };
-    should_futility_prune_quiet(depth, eval, alpha, static_eval.improving)
+    let reduction = (base_late_move_reduction(depth, searched_moves).max(0) / LMR_SCALE) as u32;
+    let lmr_depth = depth.saturating_sub(reduction);
+    should_futility_prune_quiet(lmr_depth, eval, alpha, static_eval.improving)
         || should_prune_late_quiet(depth, searched_moves, ordered.score, static_eval.improving)
 }
 
