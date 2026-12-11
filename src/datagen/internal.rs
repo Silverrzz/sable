@@ -35,13 +35,14 @@ pub(crate) struct Args {
     games: Option<u64>,
     #[arg(long, default_value_t = 1)]
     seed: u64,
-    #[arg(long, default_value = "none")]
+    #[arg(long, default_value = "dfrc", help = "Opening source: dfrc, none, or a FEN/EPD file")]
     book: String,
     #[arg(long, default_value = "8")]
     plies: String,
 }
 
 pub(crate) fn run(args: Args) -> Result<()> {
+    viriformat::chess::CHESS960.store(true, Relaxed);
     let starts = load_start_positions(&args.book)?;
     let plies = parse_ply_range(&args.plies)?;
     let file = OpenOptions::new()
@@ -123,10 +124,11 @@ fn worker(
         let mut searchers = [Engine::default(), Engine::default()];
         let fen = generate_opening(&starts, plies, &mut rng, &mut searchers[0])?;
         for searcher in &mut searchers {
+            searcher.set_option("UCI_Chess960", Some("true"))?;
             searcher.set_fen_with_moves(&fen, &[])?;
         }
         let mut board = Board::new();
-        board.set_from_fen(&fen)?;
+        board.set_from_fen(&shredder_fen(&fen))?;
         let mut game = Game::new(&board);
         let mut adjudication = Adjudication::default();
         let mut outcome = board.outcome();
@@ -164,6 +166,20 @@ fn worker(
         }
     }
     Ok(())
+}
+
+fn shredder_fen(fen: &str) -> String {
+    let mut fields = fen.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    fields[2] = fields[2].chars()
+        .map(|right| match right {
+            'K' => 'H',
+            'Q' => 'A',
+            'k' => 'h',
+            'q' => 'a',
+            other => other,
+        })
+        .collect();
+    fields.join(" ")
 }
 
 struct Progress {

@@ -119,8 +119,9 @@ pub(super) fn parse_ply_range(raw: &str) -> Result<PlyRange> {
 }
 
 pub(super) fn load_start_positions(book: &str) -> Result<Vec<String>> {
-    if book.eq_ignore_ascii_case("none") {
-        return Ok(vec!["startpos".to_owned()]);
+    if book.eq_ignore_ascii_case("none") || book.eq_ignore_ascii_case("dfrc") {
+        let start = if book.eq_ignore_ascii_case("dfrc") { "dfrc" } else { "startpos" };
+        return Ok(vec![start.to_owned()]);
     }
 
     let file = File::open(Path::new(book)).with_context(|| format!("failed to open book: {book}"))?;
@@ -176,7 +177,14 @@ pub(super) fn generate_opening(
 ) -> Result<String> {
     for _ in 0..MAX_GENERATION_ATTEMPTS {
         let start = &starts[rng.index(starts.len())];
-        set_start(engine, start)?;
+        if start == "dfrc" {
+            let mut board = viriformat::chess::board::Board::new();
+            board.set_dfrc_idx(rng.index(960 * 960));
+            engine.set_option("UCI_Chess960", Some("true"))?;
+            engine.set_fen_with_moves(&board.to_string(), &[])?;
+        } else {
+            set_start(engine, start)?;
+        }
         play_random_plies(engine, plies.sample(rng), rng);
         if engine.status() == GameStatus::Ongoing {
             return Ok(engine.full_fen());
