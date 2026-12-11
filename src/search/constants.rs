@@ -99,6 +99,10 @@ macro_rules! define_tunable_parameters {
 }
 
 define_tunable_parameters!(
+    (FUTILITY_HISTORY_OFFSET, futility_history_offset_parameter, i32, 3956, -16384, 16384, 512.0),
+    (FUTILITY_HISTORY_DIVISOR, futility_history_divisor_parameter, i32, 61, 1, 256, 8.0),
+    (FUTILITY_HISTORY_MIN, futility_history_min_parameter, i32, -419, -1024, 0, 32.0),
+    (FUTILITY_HISTORY_MAX, futility_history_max_parameter, i32, 359, 0, 1024, 32.0),
     (QUIET_HISTORY_PRUNING_BASE, quiet_history_pruning_base_parameter, i32, -59, -10000, 0, 256.0),
     (QUIET_HISTORY_PRUNING_SCALE, quiet_history_pruning_scale_parameter, i32, -2508, -10000, 0, 256.0),
     (MAX_CORRECTION_HISTORY_SCORE, max_correction_history_score_parameter, i32, 521, 402, 670, 54.0),
@@ -151,9 +155,8 @@ define_tunable_parameters!(
     (RAZOR_BASE_MARGIN, razor_base_margin_parameter, i32, 256, 0, 500, 25.0),
     (RAZOR_MARGIN_PER_DEPTH, razor_margin_per_depth_parameter, i32, 72, 0, 300, 15.0),
     (FUTILITY_MAX_DEPTH, futility_max_depth_parameter, u32, 8, 1, 20, 1.0),
-    (FUTILITY_BASE_MARGIN, futility_base_margin_parameter, i32, 10, 0, 400, 20.0),
-    (FUTILITY_MARGIN_PER_DEPTH, futility_margin_per_depth_parameter, i32, 114, 0, 300, 15.0),
-    (FUTILITY_IMPROVING_MARGIN, futility_improving_margin_parameter, i32, 109, 0, 300, 15.0),
+    (FUTILITY_BASE_MARGIN, futility_base_margin_parameter, i32, 99, 0, 400, 20.0),
+    (FUTILITY_MARGIN_PER_DEPTH, futility_margin_per_depth_parameter, i32, 93, 0, 300, 15.0),
     (SEE_PRUNING_MAX_DEPTH, see_pruning_max_depth_parameter, u32, 9, 1, 16, 1.0),
     (SEE_PRUNING_BASE_MARGIN, see_pruning_base_margin_parameter, i32, 8, 0, 300, 15.0),
     (SEE_PRUNING_MARGIN_PER_DEPTH, see_pruning_margin_per_depth_parameter, i32, 21, 0, 150, 10.0),
@@ -196,6 +199,10 @@ define_tunable_parameters!(
 );
 
 static SPSA_PARAMETERS: &[fn() -> &'static TunableParameter] = &[
+    futility_history_offset_parameter,
+    futility_history_divisor_parameter,
+    futility_history_min_parameter,
+    futility_history_max_parameter,
     quiet_history_pruning_base_parameter,
     quiet_history_pruning_scale_parameter,
     max_correction_history_score_parameter,

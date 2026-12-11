@@ -203,14 +203,11 @@ pub(in crate::search) fn razor_margin(depth: u32) -> i32 {
 }
 
 #[inline]
-pub(in crate::search) fn futility_margin(depth: u32, improving: bool) -> i32 {
-    let base =
-        FUTILITY_BASE_MARGIN() + FUTILITY_MARGIN_PER_DEPTH().saturating_mul(depth.min(32) as i32);
-    if improving {
-        base.saturating_add(FUTILITY_IMPROVING_MARGIN())
-    } else {
-        base
-    }
+pub(in crate::search) fn futility_margin(depth: u32, history: i32) -> i32 {
+    FUTILITY_BASE_MARGIN()
+        + FUTILITY_MARGIN_PER_DEPTH() * depth as i32
+        + ((history + FUTILITY_HISTORY_OFFSET()) / FUTILITY_HISTORY_DIVISOR())
+            .clamp(FUTILITY_HISTORY_MIN(), FUTILITY_HISTORY_MAX())
 }
 
 #[inline]
@@ -242,10 +239,10 @@ pub(in crate::search) fn should_futility_prune_quiet(
     depth: u32,
     static_eval: i32,
     alpha: i32,
-    improving: bool,
+    history: i32,
 ) -> bool {
     depth <= FUTILITY_MAX_DEPTH()
-        && static_eval.saturating_add(futility_margin(depth, improving)) <= alpha
+        && static_eval.saturating_add(futility_margin(depth, history)) <= alpha
 }
 
 #[inline]

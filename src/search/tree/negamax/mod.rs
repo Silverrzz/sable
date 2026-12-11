@@ -5,7 +5,7 @@ use crate::{Board, Move, chess::MoveGenState};
 use super::{
     pruning::{
         apply_mate_distance_pruning, base_late_move_reduction, can_try_see_pruning,
-        can_use_static_eval, can_use_static_eval_pruning, internal_iterative_reduction,
+        can_use_static_eval_pruning, internal_iterative_reduction,
         is_see_prune_candidate, is_sparse_pawnless_endgame, is_zugzwang_prone, late_move_reduction,
         null_move_reduction, requires_full_mate_search, should_futility_prune_quiet,
         should_prune_late_quiet, should_reverse_futility_prune, should_try_null_move,
@@ -106,7 +106,7 @@ pub(in crate::search) fn negamax(
     if let Some(score) = apply_mate_distance_pruning(&mut alpha, &mut beta, ply) {
         return Some(terminal_outcome(score, false));
     }
-    let can_eval = can_use_static_eval(repetition, in_check, alpha, beta);
+    let can_eval = !repetition && !in_check;
     let raw_static_eval = can_eval.then(|| {
         tt_entry
             .and_then(|entry| entry.static_eval())
@@ -315,6 +315,39 @@ pub(in crate::search) fn negamax(
             continue;
         }
         found_move = true;
+        if ordered.is_quiet
+            && !in_check
+            && best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD
+            && let Some(eval) = static_eval.corrected
+        {
+            let reduction =
+                (base_late_move_reduction(depth, searched_moves).max(0) / LMR_SCALE) as u32;
+            let lmr_depth = depth.saturating_sub(reduction);
+            let history = context.ordering().futility_pruning_score(
+                position.board(),
+                ordered.mv,
+                ordered.moving_piece,
+                move_context,
+            );
+            if should_futility_prune_quiet(lmr_depth, eval, alpha, history) {
+                moves.skip_quiets();
+                continue;
+            }
+        }
+        if ordered.is_quiet
+            && !in_check
+            && best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD
+            && context.ordering().quiet_pruning_score(
+                position.board(),
+                ordered.mv,
+                ordered.moving_piece,
+                move_context,
+            ) < QUIET_HISTORY_PRUNING_BASE()
+                + QUIET_HISTORY_PRUNING_SCALE() * (depth * depth) as i32
+        {
+            moves.skip_quiets();
+            continue;
+        }
         let capture_prune = see_capture_prune(
             position.board(),
             ordered,
@@ -340,28 +373,7 @@ pub(in crate::search) fn negamax(
             })
         });
         let gives_check = checkers.is_some_and(|checkers| !checkers.is_empty());
-        if should_static_prune_quiet(
-            static_eval,
-            depth,
-            alpha,
-            ordered,
-            searched_moves,
-            gives_check,
-        ) {
-            continue;
-        }
-        if ordered.is_quiet
-            && !in_check
-            && best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD
-            && context.ordering().quiet_pruning_score(
-                position.board(),
-                ordered.mv,
-                ordered.moving_piece,
-                move_context,
-            ) < QUIET_HISTORY_PRUNING_BASE()
-                + QUIET_HISTORY_PRUNING_SCALE() * (depth * depth) as i32
-        {
-            moves.skip_quiets();
+        if should_late_prune_quiet(static_eval, depth, ordered, searched_moves, gives_check) {
             continue;
         }
         if see_quiet_prune(
@@ -662,10 +674,9 @@ fn see_quiet_prune(
     is_see_prune_candidate(depth, is_pv_node, searched_moves, see)
 }
 
-fn should_static_prune_quiet(
+fn should_late_prune_quiet(
     static_eval: StaticEvalState,
     depth: u32,
-    alpha: i32,
     ordered: ScoredMove,
     searched_moves: u32,
     gives_check: bool,
@@ -673,13 +684,7 @@ fn should_static_prune_quiet(
     if !static_eval.can_prune || !ordered.is_quiet || searched_moves == 0 || gives_check {
         return false;
     }
-    let Some(eval) = static_eval.corrected else {
-        return false;
-    };
-    let reduction = (base_late_move_reduction(depth, searched_moves).max(0) / LMR_SCALE) as u32;
-    let lmr_depth = depth.saturating_sub(reduction);
-    should_futility_prune_quiet(lmr_depth, eval, alpha, static_eval.improving)
-        || should_prune_late_quiet(depth, searched_moves, ordered.score, static_eval.improving)
+    should_prune_late_quiet(depth, searched_moves, ordered.score, static_eval.improving)
 }
 
 fn record_cutoff_and_failures(

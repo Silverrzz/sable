@@ -14,6 +14,7 @@ use crate::search::state::move_context::{ContextMove, MoveContext};
 const CONTINUATION_HISTORY_PLY_COUNT: usize = 2;
 const QUIET_HISTORY_LIMIT: i32 = 16384;
 const QUIET_PRUNING_WEIGHTS: [i32; 3] = [1025, 980, 1080];
+const FUTILITY_HISTORY_WEIGHTS: [i32; 3] = [1087, 980, 1110];
 const QUIET_ORDERING_WEIGHTS: [i32; 3] = [986, 1012, 1055];
 const CONTINUATION_BONUS: [(i32, i32, i32); 2] = [(131, 129, 2013), (127, 120, 2031)];
 const CONTINUATION_MALUS: [(i32, i32, i32); 2] = [(139, 126, 2024), (127, 123, 2123)];
@@ -138,6 +139,16 @@ impl MoveOrdering {
         context: MoveContext,
     ) -> i32 {
         self.quiet_history_score(board, mv, moving_piece, context, QUIET_PRUNING_WEIGHTS)
+    }
+
+    pub(in crate::search) fn futility_pruning_score(
+        &self,
+        board: &Board,
+        mv: Move,
+        moving_piece: Piece,
+        context: MoveContext,
+    ) -> i32 {
+        self.quiet_history_score(board, mv, moving_piece, context, FUTILITY_HISTORY_WEIGHTS)
     }
 
     fn quiet_history_score(
