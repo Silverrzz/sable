@@ -1,4 +1,8 @@
-use crate::{Board, GameStatus, Move, chess::MoveGenState, evaluation::{DRAW_SCORE, LOSS_SCORE}};
+use crate::{
+    Board, GameStatus, Move,
+    chess::MoveGenState,
+    evaluation::{DRAW_SCORE, LOSS_SCORE},
+};
 
 use super::{
     pruning::{apply_mate_distance_pruning, should_q_delta_prune_capture},
@@ -11,12 +15,12 @@ use crate::search::{
         move_ordering::MovePicker,
         see::move_checkers,
     },
-    root::outcome::{SearchOutcome, is_better_score, parent_outcome, terminal_outcome},
+    root::outcome::{SearchOutcome, is_better_score, terminal_outcome},
     state::{
         context::SearchContext,
-        move_context::MoveContext,
         position::Position,
         position_key::{PositionKey, position_key},
+        stack::{SearchStack, update_pv},
         transposition::{Bound, TranspositionEntry, rule50_safe_tt_score, score_from_tt},
     },
 };
@@ -25,12 +29,14 @@ pub(in crate::search) fn quiescence(
     position: &mut Position,
     mut alpha: i32,
     mut beta: i32,
-    move_context: MoveContext,
     previous_pv: &[Move],
     context: &mut SearchContext<'_>,
-    ply: u16,
+    stack: &mut SearchStack,
 ) -> Option<SearchOutcome> {
+    stack.pv.clear();
     let repetition = position.repetition();
+    let move_context = stack.move_context;
+    let ply = stack.ply;
     context.enter_node(ply);
     context.clear_static_eval_at_ply(ply);
     if context.should_stop() {
@@ -52,7 +58,7 @@ pub(in crate::search) fn quiescence(
         None
     };
     if let Some(entry) = tt_entry
-        && let Some(outcome) = qsearch_tt_cutoff(position.board(), entry, alpha, beta, ply)
+        && let Some(outcome) = qsearch_tt_cutoff(position.board(), entry, alpha, beta, stack)
     {
         return Some(outcome);
     }
@@ -132,7 +138,6 @@ pub(in crate::search) fn quiescence(
     let mut best = SearchOutcome {
         score: stand_pat.unwrap_or(i32::MIN),
         repetition_draw: false,
-        pv: Vec::new(),
     };
     let mut found_move = false;
     let mut searched_moves = 0_u32;
@@ -177,6 +182,7 @@ pub(in crate::search) fn quiescence(
             |key| context.transposition_table().prefetch(key),
         );
         let child_move_context = move_context.after_move(ordered.mv, ordered.moving_piece);
+        let mut child_stack = SearchStack::new(child_move_context, ply + 1);
         let child_pv = if Some(ordered.mv) == pv_move && !previous_pv.is_empty() {
             &previous_pv[..previous_pv.len() - 1]
         } else {
@@ -186,10 +192,9 @@ pub(in crate::search) fn quiescence(
             &mut next,
             -beta,
             -alpha,
-            child_move_context,
             child_pv,
             context,
-            ply + 1,
+            &mut child_stack,
         );
         drop(next);
         let child = child?;
@@ -197,7 +202,8 @@ pub(in crate::search) fn quiescence(
         let child_score = -child.score;
         let raised_alpha = is_better_score(child_score, child.repetition_draw, &best);
         if raised_alpha {
-            best = parent_outcome(ordered.mv, child);
+            best = -child;
+            update_pv(&mut stack.pv, ordered.mv, &child_stack.pv);
         }
         alpha = alpha.max(child_score);
         let caused_cutoff = alpha >= beta;
@@ -215,7 +221,7 @@ pub(in crate::search) fn quiescence(
                 best.score,
                 alpha_start,
                 beta,
-                best.pv.last().copied(),
+                stack.pv.last().copied(),
                 raw_static_eval.or(raw_stand_pat),
                 ply,
             );
@@ -259,24 +265,21 @@ fn qsearch_tt_cutoff(
     entry: TranspositionEntry,
     alpha: i32,
     beta: i32,
-    ply: u16,
+    stack: &mut SearchStack,
 ) -> Option<SearchOutcome> {
     if !rule50_safe_tt_score(entry.score, crate::chess::halfmove_clock(board)) {
         return None;
     }
-    let score = score_from_tt(entry.score, ply);
+    let score = score_from_tt(entry.score, stack.ply);
     match entry.bound {
         Bound::Exact => {
-            let pv = entry
+            if let Some(mv) = entry
                 .best_move
                 .filter(|&mv| crate::chess::is_legal(board, mv))
-                .map(|mv| vec![mv])
-                .unwrap_or_default();
-            Some(SearchOutcome {
-                score,
-                repetition_draw: false,
-                pv,
-            })
+            {
+                stack.pv.push(mv);
+            }
+            Some(terminal_outcome(score, false))
         }
         Bound::Lower if score >= beta => Some(terminal_outcome(score, false)),
         Bound::Upper if score <= alpha => Some(terminal_outcome(score, false)),

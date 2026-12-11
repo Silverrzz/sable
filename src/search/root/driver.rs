@@ -218,7 +218,7 @@ where
                 continue;
             }
 
-            let Some((iteration_move, iteration_outcome)) = search_root_iteration(
+            let Some((iteration_move, iteration_outcome, pv)) = search_root_iteration(
                 &mut position,
                 candidate_moves,
                 depth,
@@ -246,7 +246,7 @@ where
             }
             best_move = Some(iteration_move);
             best_score = iteration_outcome.score;
-            best_pv = iteration_outcome.pv;
+            best_pv = pv.to_vec();
             completed_depth = depth;
             observer(&build_search_info(
                 board,

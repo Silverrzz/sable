@@ -1,17 +1,14 @@
 use crate::{Board, Move, evaluation::DRAW_SCORE};
 
-use super::super::constants::{
-    DRAW_PREFERENCE_MAX_SCORE, MAX_PV_LENGTH, ROOT_REPETITION_DEFER_MIN_SCORE,
-};
+use super::super::constants::{DRAW_PREFERENCE_MAX_SCORE, ROOT_REPETITION_DEFER_MIN_SCORE};
 
 #[cfg(debug_assertions)]
 use crate::GameStatus;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(in crate::search) struct SearchOutcome {
     pub(in crate::search) score: i32,
     pub(in crate::search) repetition_draw: bool,
-    pub(in crate::search) pv: Vec<Move>,
 }
 
 #[inline]
@@ -53,20 +50,6 @@ pub(in crate::search) fn is_better_root_score(
 }
 
 #[inline]
-pub(in crate::search) fn is_better_root_outcome(
-    candidate: &SearchOutcome,
-    best: &SearchOutcome,
-    root_repetitions: u8,
-) -> bool {
-    is_better_root_score(
-        candidate.score,
-        candidate.repetition_draw,
-        best,
-        root_repetitions,
-    )
-}
-
-#[inline]
 pub(in crate::search) fn should_defer_repetition_root_switch(
     completed_depth: u32,
     previous_move: Option<Move>,
@@ -86,20 +69,14 @@ pub(in crate::search) fn terminal_outcome(score: i32, repetition_draw: bool) -> 
     SearchOutcome {
         score,
         repetition_draw,
-        pv: Vec::new(),
     }
 }
 
-pub(in crate::search) fn parent_outcome(mv: Move, child: SearchOutcome) -> SearchOutcome {
-    let mut pv = child.pv;
-    if pv.len() >= MAX_PV_LENGTH {
-        pv.remove(0);
-    }
-    pv.push(mv);
-    SearchOutcome {
-        score: -child.score,
-        repetition_draw: child.repetition_draw,
-        pv,
+impl std::ops::Neg for SearchOutcome {
+    type Output = Self;
+    fn neg(mut self) -> Self {
+        self.score = -self.score;
+        self
     }
 }
 

@@ -23,13 +23,14 @@ use crate::search::{
             move_checkers, static_exchange_eval_for_move, static_exchange_eval_for_quiet_move,
         },
     },
-    root::outcome::{SearchOutcome, is_better_score, parent_outcome, terminal_outcome},
+    root::outcome::{SearchOutcome, is_better_score, terminal_outcome},
     state::{
         context::SearchContext,
         correction_history::should_update_correction_history,
         move_context::MoveContext,
         position::Position,
         position_key::position_key,
+        stack::{SearchStack, update_pv},
         transposition::{Bound, is_mate_score, score_from_tt},
     },
 };
@@ -50,25 +51,18 @@ pub(in crate::search) fn negamax(
     mut alpha: i32,
     mut beta: i32,
     previous_pv: &[Move],
-    move_context: MoveContext,
     context: &mut SearchContext<'_>,
-    ply: u16,
-    allow_null_move: bool,
-    excluded_move: Option<Move>,
+    stack: &mut SearchStack,
 ) -> Option<SearchOutcome> {
     let repetition = position.repetition();
     if depth == 0 {
-        return quiescence(
-            position,
-            alpha,
-            beta,
-            move_context,
-            previous_pv,
-            context,
-            ply,
-        );
+        return quiescence(position, alpha, beta, previous_pv, context, stack);
     }
 
+    stack.pv.clear();
+    let move_context = stack.move_context;
+    let ply = stack.ply;
+    let excluded_move = stack.excluded_move;
     context.enter_node(ply);
     context.clear_static_eval_at_ply(ply);
     if context.should_stop() {
@@ -87,9 +81,7 @@ pub(in crate::search) fn negamax(
     } else {
         None
     };
-    if let Some(outcome) = tt_cutoff(
-        position, depth, alpha, beta, is_pv_node, tt_entry, context, ply,
-    ) {
+    if let Some(outcome) = tt_cutoff(position, depth, alpha, beta, tt_entry, context, stack) {
         return Some(outcome);
     }
 
@@ -143,8 +135,10 @@ pub(in crate::search) fn negamax(
             return Some(terminal_outcome(score, false));
         }
         if should_try_razoring(depth, eval, alpha) {
-            let razor = quiescence(position, alpha, beta, move_context, &[], context, ply)?;
+            let mut razor_stack = SearchStack::new(move_context, ply);
+            let razor = quiescence(position, alpha, beta, &[], context, &mut razor_stack)?;
             if razor.score <= alpha {
+                stack.pv = razor_stack.pv;
                 return Some(razor);
             }
         }
@@ -156,7 +150,7 @@ pub(in crate::search) fn negamax(
             depth,
             is_pv_node,
             in_check,
-            allow_null_move,
+            stack.allow_null_move,
         )
         && let Some(null_eval) = static_eval.corrected.filter(|eval| *eval >= beta)
     {
@@ -167,33 +161,31 @@ pub(in crate::search) fn negamax(
         let null_alpha = beta.saturating_neg();
         let null_beta = null_alpha.saturating_add(1);
         let mut next = position.make_null_move();
+        let mut null_stack = SearchStack::new(move_context.without_moves(), ply + 1);
+        null_stack.allow_null_move = false;
         let null_result = negamax(
             &mut next,
             null_depth,
             null_alpha,
             null_beta,
             &[],
-            move_context.without_moves(),
             context,
-            ply + 1,
-            false,
-            None,
+            &mut null_stack,
         );
         drop(next);
         let null_result = null_result?;
         if -null_result.score >= beta {
             let verified = if should_verify_null_move(depth, sparse_endgame, zugzwang_prone) {
+                let mut verification_stack = SearchStack::new(move_context, ply);
+                verification_stack.allow_null_move = false;
                 negamax(
                     position,
                     depth.saturating_sub(reduction),
                     beta.saturating_sub(1),
                     beta,
                     &[],
-                    move_context,
                     context,
-                    ply,
-                    false,
-                    None,
+                    &mut verification_stack,
                 )?
                 .score
                     >= beta
@@ -251,15 +243,15 @@ pub(in crate::search) fn negamax(
                 |key| context.transposition_table().prefetch(key),
             );
             let child_move_context = move_context.after_move(ordered.mv, ordered.moving_piece);
+            let mut child_stack = SearchStack::new(child_move_context, ply + 1);
 
             let qsearch = quiescence(
                 &mut next,
                 child_alpha,
                 child_beta,
-                child_move_context,
                 &[],
                 context,
-                ply + 1,
+                &mut child_stack,
             );
             let Some(qsearch) = qsearch else {
                 drop(next);
@@ -276,11 +268,8 @@ pub(in crate::search) fn negamax(
                 child_alpha,
                 child_beta,
                 &[],
-                child_move_context,
                 context,
-                ply + 1,
-                true,
-                None,
+                &mut child_stack,
             );
             drop(next);
             let reduced = reduced?;
@@ -317,7 +306,6 @@ pub(in crate::search) fn negamax(
     let mut best = SearchOutcome {
         score: i32::MIN,
         repetition_draw: false,
-        pv: Vec::new(),
     };
     let mut searched_moves = 0_u32;
     let mut captures_tried = 0_u32;
@@ -383,17 +371,17 @@ pub(in crate::search) fn negamax(
         {
             let tt_score = score_from_tt(entry.score, ply);
             let singular_beta = tt_score.saturating_sub(SINGULAR_EXTENSION_BASE_MARGIN());
+            let mut excluded_stack = SearchStack::new(move_context, ply);
+            excluded_stack.allow_null_move = false;
+            excluded_stack.excluded_move = Some(ordered.mv);
             let excluded = negamax(
                 position,
                 depth.saturating_sub(1) / 2,
                 singular_beta.saturating_sub(1),
                 singular_beta,
                 &[],
-                move_context,
                 context,
-                ply,
-                false,
-                Some(ordered.mv),
+                &mut excluded_stack,
             )?;
             if excluded.score < singular_beta {
                 let double_beta = tt_score.saturating_sub(DOUBLE_SINGULAR_EXTENSION_BASE_MARGIN());
@@ -408,7 +396,7 @@ pub(in crate::search) fn negamax(
             } else if !is_pv_node && singular_beta >= beta {
                 return Some(terminal_outcome(singular_beta, false));
             } else if tt_score >= beta {
-               -2
+                -2
             } else {
                 0
             }
@@ -441,6 +429,7 @@ pub(in crate::search) fn negamax(
             |key| context.transposition_table().prefetch(key),
         );
         let child_move_context = move_context.after_move(ordered.mv, ordered.moving_piece);
+        let mut child_stack = SearchStack::new(child_move_context, ply + 1);
         let child_pv = if Some(ordered.mv) == pv_move && !previous_pv.is_empty() {
             &previous_pv[..previous_pv.len() - 1]
         } else {
@@ -449,75 +438,37 @@ pub(in crate::search) fn negamax(
         let full_depth = child_depth.saturating_add_signed(extension);
         let scout_beta = alpha.saturating_neg();
         let scout_alpha = scout_beta.saturating_sub(1);
-        let child = if reduction > 0 {
-            match negamax(
-                &mut next,
-                full_depth.saturating_sub(reduction),
-                scout_alpha,
-                scout_beta,
-                &[],
-                child_move_context,
-                context,
-                ply + 1,
-                true,
-                None,
-            ) {
-                Some(reduced) if -reduced.score <= alpha => Some(reduced),
-                Some(_) => negamax(
-                    &mut next,
-                    full_depth,
-                    beta.saturating_neg(),
-                    alpha.saturating_neg(),
-                    child_pv,
-                    child_move_context,
-                    context,
-                    ply + 1,
-                    true,
-                    None,
-                ),
-                None => None,
-            }
-        } else if is_pv_node && searched_moves > 0 && beta > alpha.saturating_add(1) {
-            match negamax(
-                &mut next,
-                full_depth,
-                scout_alpha,
-                scout_beta,
-                &[],
-                child_move_context,
-                context,
-                ply + 1,
-                true,
-                None,
-            ) {
-                Some(scout) if -scout.score > alpha && -scout.score < beta => negamax(
-                    &mut next,
-                    full_depth,
-                    beta.saturating_neg(),
-                    alpha.saturating_neg(),
-                    child_pv,
-                    child_move_context,
-                    context,
-                    ply + 1,
-                    true,
-                    None,
-                ),
-                scout => scout,
-            }
+        let scout =
+            reduction > 0 || (is_pv_node && searched_moves > 0 && beta > alpha.saturating_add(1));
+        let (search_alpha, search_beta) = if scout {
+            (scout_alpha, scout_beta)
         } else {
-            negamax(
+            (beta.saturating_neg(), alpha.saturating_neg())
+        };
+        let mut child = negamax(
+            &mut next,
+            full_depth.saturating_sub(reduction),
+            search_alpha,
+            search_beta,
+            if scout { &[] } else { child_pv },
+            context,
+            &mut child_stack,
+        );
+        if scout
+            && child
+                .as_ref()
+                .is_some_and(|child| -child.score > alpha && (reduction > 0 || -child.score < beta))
+        {
+            child = negamax(
                 &mut next,
                 full_depth,
                 beta.saturating_neg(),
                 alpha.saturating_neg(),
                 child_pv,
-                child_move_context,
                 context,
-                ply + 1,
-                true,
-                None,
-            )
-        };
+                &mut child_stack,
+            );
+        }
         drop(next);
         let child = child?;
         if ordered.captured_piece.is_some() {
@@ -527,7 +478,8 @@ pub(in crate::search) fn negamax(
         moves.record_searched(ordered.ordinal);
         let child_score = -child.score;
         if is_better_score(child_score, child.repetition_draw, &best) {
-            best = parent_outcome(ordered.mv, child);
+            best = -child;
+            update_pv(&mut stack.pv, ordered.mv, &child_stack.pv);
         }
         alpha = alpha.max(best.score);
         if alpha >= beta {
@@ -564,7 +516,7 @@ pub(in crate::search) fn negamax(
     } else {
         Bound::Exact
     };
-    let best_move = best.pv.last().copied();
+    let best_move = stack.pv.last().copied();
     if use_tt
         && !best.repetition_draw
         && let Some(raw_eval) = static_eval.raw
@@ -699,9 +651,14 @@ fn record_cutoff_and_failures(
 ) {
     let side = crate::chess::side_to_move(board);
     if ordered.is_quiet {
-        context
-            .ordering_mut()
-            .record_quiet_cutoff(board, side, ordered.mv, move_context, depth, ply);
+        context.ordering_mut().record_quiet_cutoff(
+            board,
+            side,
+            ordered.mv,
+            move_context,
+            depth,
+            ply,
+        );
     } else if let Some(captured_piece) = ordered.captured_piece {
         context.ordering_mut().record_capture_cutoff(
             side,
@@ -717,16 +674,14 @@ fn record_cutoff_and_failures(
             break;
         }
         if candidate.is_quiet() {
-            context
-                .ordering_mut()
-                .record_quiet_failure(
-                    board,
-                    side,
-                    move_context,
-                    candidate.mv,
-                    candidate.moving_piece,
-                    depth,
-                );
+            context.ordering_mut().record_quiet_failure(
+                board,
+                side,
+                move_context,
+                candidate.mv,
+                candidate.moving_piece,
+                depth,
+            );
         } else if let Some(captured_piece) = candidate.captured_piece {
             context.ordering_mut().record_capture_failure(
                 side,
