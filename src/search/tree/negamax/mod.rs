@@ -19,9 +19,7 @@ use crate::search::{
     moves::{
         move_generation::{MoveFilter, collect_moves_into, priority_move_for_node},
         move_ordering::{MovePicker, ScoredMove},
-        see::{
-            move_checkers, static_exchange_eval_for_move, static_exchange_eval_for_quiet_move,
-        },
+        see::{move_checkers, static_exchange_eval_for_move, static_exchange_eval_for_quiet_move},
     },
     root::outcome::{SearchOutcome, is_better_score, terminal_outcome},
     state::{
@@ -131,7 +129,8 @@ pub(in crate::search) fn negamax(
     if static_eval.can_prune
         && let Some(eval) = static_eval.corrected
     {
-        if let Some(score) = should_reverse_futility_prune(depth, eval, beta, static_eval.improving) {
+        if let Some(score) = should_reverse_futility_prune(depth, eval, beta, static_eval.improving)
+        {
             return Some(terminal_outcome(score, false));
         }
         if should_try_razoring(depth, eval, alpha) {
@@ -316,21 +315,6 @@ pub(in crate::search) fn negamax(
             continue;
         }
         found_move = true;
-        if ordered.is_quiet
-            && !in_check
-            && best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD
-            && depth <= QUIET_HISTORY_PRUNING_MAX_DEPTH()
-            && context.ordering().quiet_pruning_score(
-                position.board(),
-                ordered.mv,
-                ordered.moving_piece,
-                move_context,
-            ) < QUIET_HISTORY_PRUNING_BASE()
-                + QUIET_HISTORY_PRUNING_SCALE() * (depth * depth) as i32
-        {
-            moves.skip_quiets();
-            continue;
-        }
         let capture_prune = see_capture_prune(
             position.board(),
             ordered,
@@ -347,7 +331,12 @@ pub(in crate::search) fn negamax(
         }
         let checkers = capture_prune.checkers.or_else(|| {
             ordered.is_quiet.then(|| {
-                move_checkers(position.board(), ordered.mv, ordered.moving_piece, ordered.captured_piece)
+                move_checkers(
+                    position.board(),
+                    ordered.mv,
+                    ordered.moving_piece,
+                    ordered.captured_piece,
+                )
             })
         });
         let gives_check = checkers.is_some_and(|checkers| !checkers.is_empty());
@@ -358,7 +347,24 @@ pub(in crate::search) fn negamax(
             ordered,
             searched_moves,
             gives_check,
-        ) || see_quiet_prune(
+        ) {
+            continue;
+        }
+        if ordered.is_quiet
+            && !in_check
+            && best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD
+            && context.ordering().quiet_pruning_score(
+                position.board(),
+                ordered.mv,
+                ordered.moving_piece,
+                move_context,
+            ) < QUIET_HISTORY_PRUNING_BASE()
+                + QUIET_HISTORY_PRUNING_SCALE() * (depth * depth) as i32
+        {
+            moves.skip_quiets();
+            continue;
+        }
+        if see_quiet_prune(
             position.board(),
             ordered,
             depth,
@@ -431,7 +437,12 @@ pub(in crate::search) fn negamax(
                 gives_check,
                 static_eval.improving,
                 || {
-                    context.ordering().reduction_adjustment(position.board(), ordered.mv, move_context, ply)
+                    context.ordering().reduction_adjustment(
+                        position.board(),
+                        ordered.mv,
+                        move_context,
+                        ply,
+                    )
                 },
             )
         };
@@ -490,8 +501,10 @@ pub(in crate::search) fn negamax(
             captures_tried += 1;
         }
         searched_moves += 1;
-        moves.record_searched(ordered.ordinal);
         let child_score = -child.score;
+        if child_score <= alpha {
+            moves.record_searched(ordered.ordinal);
+        }
         if is_better_score(child_score, child.repetition_draw, &best) {
             best = -child;
             update_pv(&mut stack.pv, ordered.mv, &child_stack.pv);
@@ -536,9 +549,21 @@ pub(in crate::search) fn negamax(
         && !best.repetition_draw
         && let Some(raw_eval) = static_eval.raw
         && let Some(corrected_eval) = static_eval.corrected
-        && should_update_correction_history(position.board(), best_move, bound, corrected_eval, best.score)
+        && should_update_correction_history(
+            position.board(),
+            best_move,
+            bound,
+            corrected_eval,
+            best.score,
+        )
     {
-        context.update_correction_history(position.board(), move_context, raw_eval, best.score, depth);
+        context.update_correction_history(
+            position.board(),
+            move_context,
+            raw_eval,
+            best.score,
+            depth,
+        );
     }
     if use_tt && !best.repetition_draw {
         context.transposition_table().store(
@@ -687,6 +712,9 @@ fn record_cutoff_and_failures(
     for candidate in moves.searched_candidates() {
         if candidate.mv == ordered.mv {
             break;
+        }
+        if candidate.is_quiet() && !ordered.is_quiet {
+            continue;
         }
         if candidate.is_quiet() {
             context.ordering_mut().record_quiet_failure(
