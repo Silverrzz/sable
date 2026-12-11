@@ -12,7 +12,12 @@ use crate::search::constants::*;
 use crate::search::state::move_context::{ContextMove, MoveContext};
 
 const CONTINUATION_HISTORY_PLY_COUNT: usize = 2;
-const CONTINUATION_HISTORY_SIZE: usize = CONTINUATION_HISTORY_PLY_COUNT * 6 * 64 * 6 * 64;
+const QUIET_HISTORY_LIMIT: i32 = 16384;
+const QUIET_PRUNING_WEIGHTS: [i32; 3] = [1025, 980, 1080];
+const QUIET_ORDERING_WEIGHTS: [i32; 3] = [986, 1012, 1055];
+const CONTINUATION_BONUS: [(i32, i32, i32); 2] = [(131, 129, 2013), (127, 120, 2031)];
+const CONTINUATION_MALUS: [(i32, i32, i32); 2] = [(139, 126, 2024), (127, 123, 2123)];
+const CONTINUATION_HISTORY_SIZE: usize = 2 * CONTINUATION_HISTORY_PLY_COUNT * 6 * 64 * 6 * 64;
 
 #[derive(Clone, Debug)]
 pub(in crate::search) struct MoveOrdering {
@@ -46,8 +51,6 @@ impl MoveOrdering {
     }
 
     pub(in crate::search) fn decay_persistent(&mut self) {
-        decay_history_table(&mut self.history);
-        decay_history_table(&mut self.continuation_history);
         decay_history_table(&mut self.capture_history);
     }
 
@@ -111,68 +114,101 @@ impl MoveOrdering {
     pub(in crate::search) fn quiet_score(
         &self,
         board: &Board,
-        side: Color,
+        _side: Color,
         mv: Move,
         move_context: MoveContext,
-        ply: u16,
+        _ply: u16,
     ) -> i32 {
-        let ply = ordering_ply(ply);
-        let side_index = side as usize;
-        if self.killers[ply][0] == Some(mv) {
-            return FIRST_KILLER_SCORE;
-        }
-        if self.killers[ply][1] == Some(mv) {
-            return SECOND_KILLER_SCORE;
-        }
-        if let Some(previous_move) = move_context.previous_move()
-            && self.counter_moves[Self::counter_move_index(
-                side_index,
-                previous_move.from as usize,
-                previous_move.to as usize,
-            )] == Some(mv)
-        {
-            return COUNTER_MOVE_SCORE;
-        }
-        let moving_piece = crate::chess::piece_on(board, mv.from).unwrap_or(Piece::Pawn);
-        let mut score = self.history[Self::quiet_history_index(board, side, mv)];
-        score = score.saturating_add(self.continuation_score(move_context, moving_piece, mv));
-        score.clamp(-MAX_HISTORY_SCORE, MAX_HISTORY_SCORE)
+        let moving_piece =
+            crate::chess::piece_on(board, mv.from).expect("generated move must have a piece");
+        self.quiet_history_score(
+            board,
+            mv,
+            moving_piece,
+            move_context,
+            QUIET_ORDERING_WEIGHTS,
+        )
     }
 
-    fn continuation_score(&self, move_context: MoveContext, moving_piece: Piece, mv: Move) -> i32 {
-        let move_offset = moving_piece as usize * 64 + mv.to as usize;
-        let previous = move_context.previous.map(|previous| {
-            scaled_history_score(
-                self.continuation_history[Self::continuation_base(0, previous) + move_offset],
-                CONTINUATION_HISTORY_ORDERING_DIVISOR(),
-            )
-        });
-        let previous_same_side = move_context.previous_same_side.map(|previous| {
-            scaled_history_score(
-                self.continuation_history[Self::continuation_base(1, previous) + move_offset],
-                CONTINUATION_HISTORY_SAME_SIDE_ORDERING_DIVISOR(),
-            )
-        });
-        previous
-            .unwrap_or(0)
-            .saturating_add(previous_same_side.unwrap_or(0))
+    pub(in crate::search) fn quiet_pruning_score(
+        &self,
+        board: &Board,
+        mv: Move,
+        moving_piece: Piece,
+        context: MoveContext,
+    ) -> i32 {
+        self.quiet_history_score(board, mv, moving_piece, context, QUIET_PRUNING_WEIGHTS)
+    }
+
+    fn quiet_history_score(
+        &self,
+        board: &Board,
+        mv: Move,
+        moving_piece: Piece,
+        context: MoveContext,
+        weights: [i32; 3],
+    ) -> i32 {
+        let side = crate::chess::side_to_move(board);
+        (self.history[Self::quiet_history_index(board, side, mv)] * weights[0]
+            + self.continuation_score(side, context, moving_piece, mv, [weights[1], weights[2]]))
+            / 1024
+    }
+
+    fn continuation_score(
+        &self,
+        side: Color,
+        context: MoveContext,
+        moving_piece: Piece,
+        mv: Move,
+        weights: [i32; 2],
+    ) -> i32 {
+        let offset = moving_piece as usize * 64 + mv.to as usize;
+        [context.previous, context.previous_same_side]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(distance, previous)| {
+                previous.map(|previous| {
+                    self.continuation_history
+                        [Self::continuation_base(side as usize * 2 + distance, previous) + offset]
+                        * weights[distance]
+                })
+            })
+            .sum()
     }
 
     fn update_continuation_history(
         &mut self,
-        move_context: MoveContext,
+        side: Color,
+        context: MoveContext,
         moving_piece: Piece,
         mv: Move,
-        delta: i32,
+        depth: u32,
+        bonus: bool,
     ) {
-        let move_offset = moving_piece as usize * 64 + mv.to as usize;
-        if let Some(previous) = move_context.previous {
-            let index = Self::continuation_base(0, previous) + move_offset;
-            update_history_value(&mut self.continuation_history[index], delta);
-        }
-        if let Some(previous) = move_context.previous_same_side {
-            let index = Self::continuation_base(1, previous) + move_offset;
-            update_history_value(&mut self.continuation_history[index], delta);
+        let offset = moving_piece as usize * 64 + mv.to as usize;
+        let indices = [context.previous, context.previous_same_side];
+        let total: i32 = indices
+            .iter()
+            .enumerate()
+            .filter_map(|(distance, previous)| {
+                previous.map(|previous| {
+                    self.continuation_history
+                        [Self::continuation_base(side as usize * 2 + distance, previous) + offset]
+                })
+            })
+            .sum();
+        for (distance, previous) in indices.into_iter().enumerate() {
+            if let Some(previous) = previous {
+                let (base, scale, max) = if bonus {
+                    CONTINUATION_BONUS[distance]
+                } else {
+                    CONTINUATION_MALUS[distance]
+                };
+                let amount = (base + scale * depth as i32).min(max) * if bonus { 1 } else { -1 };
+                let index =
+                    Self::continuation_base(side as usize * 2 + distance, previous) + offset;
+                update_quiet_history_value(&mut self.continuation_history[index], total, amount);
+            }
         }
     }
 
@@ -188,7 +224,7 @@ impl MoveOrdering {
         let moving_piece = crate::chess::piece_on(board, mv.from).unwrap_or(Piece::Pawn);
         let continuation = move_context.previous.map_or(0, |previous| {
             self.continuation_history[Self::continuation_index(
-                0,
+                side as usize * 2,
                 previous.piece as usize,
                 previous.mv.to as usize,
                 moving_piece as usize,
@@ -253,11 +289,12 @@ impl MoveOrdering {
             );
             self.counter_moves[index] = Some(mv);
         }
-        let bonus = history_bonus(depth);
+        let bonus = (128 + 126 * depth as i32).min(2152);
         let history_index = Self::quiet_history_index(board, side, mv);
-        update_history_value(&mut self.history[history_index], bonus);
+        let value = &mut self.history[history_index];
+        update_quiet_history_value(value, *value, bonus);
         let moving_piece = crate::chess::piece_on(board, mv.from).unwrap_or(Piece::Pawn);
-        self.update_continuation_history(move_context, moving_piece, mv, bonus);
+        self.update_continuation_history(side, move_context, moving_piece, mv, depth, true);
     }
 
     pub(in crate::search) fn record_quiet_failure(
@@ -269,10 +306,11 @@ impl MoveOrdering {
         moving_piece: Piece,
         depth: u32,
     ) {
-        let malus = -history_malus(depth);
+        let malus = -(132 + 130 * depth as i32).min(2076);
         let history_index = Self::quiet_history_index(board, side, mv);
-        update_history_value(&mut self.history[history_index], malus);
-        self.update_continuation_history(move_context, moving_piece, mv, malus);
+        let value = &mut self.history[history_index];
+        update_quiet_history_value(value, *value, malus);
+        self.update_continuation_history(side, move_context, moving_piece, mv, depth, false);
     }
 
     pub(in crate::search) fn record_capture_cutoff(
@@ -356,9 +394,6 @@ const _: () = assert!(std::mem::size_of::<CandidateMove>() == 8);
 
 #[derive(Clone, Copy, Debug)]
 struct QuietScoreContext {
-    first_killer: Option<Move>,
-    second_killer: Option<Move>,
-    counter_move: Option<Move>,
     enemy_attacks: BitBoard,
     side: Color,
     continuation_bases: [Option<usize>; CONTINUATION_HISTORY_PLY_COUNT],
@@ -534,6 +569,14 @@ impl MovePicker {
         }
     }
 
+    pub(in crate::search) fn skip_quiets(&mut self) {
+        self.quiet_indices.clear();
+        if self.stage == MovePickerStage::Quiet {
+            self.score_heap.clear();
+            self.stage = MovePickerStage::BadTactical;
+        }
+    }
+
     pub(in crate::search) fn record_searched(&mut self, index: usize) {
         self.searched_indices.push(index as u8);
     }
@@ -558,7 +601,7 @@ impl MovePicker {
     ) -> Option<(usize, i32)> {
         if !self.quiets_heapified {
             self.score_heap.clear();
-            let context = self.quiet_score_context(board, ordering);
+            let context = self.quiet_score_context(board);
             for position in 0..self.quiet_indices.len() {
                 let index = self.quiet_indices[position] as usize;
                 let candidate = self.get(index);
@@ -573,34 +616,17 @@ impl MovePicker {
     }
 
     #[inline]
-    fn quiet_score_context(&self, board: &Board, ordering: &MoveOrdering) -> QuietScoreContext {
-        let ply = ordering_ply(self.ply);
-        let side = self.side as usize;
-        let previous_move = self.move_context.previous_move();
-        let counter_move = previous_move.and_then(|previous_move| {
-            ordering
-                .counter_moves
-                .get(MoveOrdering::counter_move_index(
-                    side,
-                    previous_move.from as usize,
-                    previous_move.to as usize,
-                ))
-                .copied()
-                .flatten()
-        });
+    fn quiet_score_context(&self, board: &Board) -> QuietScoreContext {
         QuietScoreContext {
-            first_killer: ordering.killers[ply][0],
-            second_killer: ordering.killers[ply][1],
-            counter_move,
             enemy_attacks: BoardParts::from_board(board).attacked_squares(!self.side),
             side: self.side,
             continuation_bases: [
-                self.move_context
-                    .previous
-                    .map(|previous| MoveOrdering::continuation_base(0, previous)),
-                self.move_context
-                    .previous_same_side
-                    .map(|previous| MoveOrdering::continuation_base(1, previous)),
+                self.move_context.previous.map(|previous| {
+                    MoveOrdering::continuation_base(self.side as usize * 2, previous)
+                }),
+                self.move_context.previous_same_side.map(|previous| {
+                    MoveOrdering::continuation_base(self.side as usize * 2 + 1, previous)
+                }),
             ],
         }
     }
@@ -612,15 +638,6 @@ impl MovePicker {
         candidate: CandidateMove,
     ) -> i32 {
         let mv = candidate.mv;
-        if context.first_killer == Some(mv) {
-            return FIRST_KILLER_SCORE;
-        }
-        if context.second_killer == Some(mv) {
-            return SECOND_KILLER_SCORE;
-        }
-        if context.counter_move == Some(mv) {
-            return COUNTER_MOVE_SCORE;
-        }
         let move_offset = candidate.moving_piece as usize * 64 + mv.to as usize;
         let history_index = MoveOrdering::history_index(
             context.side as usize,
@@ -629,20 +646,14 @@ impl MovePicker {
             mv.from as usize,
             mv.to as usize,
         );
-        let mut score = ordering.history[history_index];
-        if let Some(continuation_base) = context.continuation_bases[0] {
-            score = score.saturating_add(scaled_history_score(
-                ordering.continuation_history[continuation_base + move_offset],
-                CONTINUATION_HISTORY_ORDERING_DIVISOR(),
-            ));
+        let mut score = ordering.history[history_index] * QUIET_ORDERING_WEIGHTS[0];
+        for (distance, base) in context.continuation_bases.into_iter().enumerate() {
+            if let Some(base) = base {
+                score += ordering.continuation_history[base + move_offset]
+                    * QUIET_ORDERING_WEIGHTS[distance + 1];
+            }
         }
-        if let Some(continuation_base) = context.continuation_bases[1] {
-            score = score.saturating_add(scaled_history_score(
-                ordering.continuation_history[continuation_base + move_offset],
-                CONTINUATION_HISTORY_SAME_SIDE_ORDERING_DIVISOR(),
-            ));
-        }
-        score.clamp(-MAX_HISTORY_SCORE, MAX_HISTORY_SCORE)
+        score / 1024
     }
 
     pub(in crate::search) fn best_tactical(
@@ -712,6 +723,11 @@ impl MovePicker {
         self.get_mut(index).see = compact_see(see);
         see
     }
+}
+
+fn update_quiet_history_value(value: &mut i32, total: i32, amount: i32) {
+    let amount = amount.clamp(-QUIET_HISTORY_LIMIT, QUIET_HISTORY_LIMIT);
+    *value += amount - total * amount.abs() / QUIET_HISTORY_LIMIT;
 }
 
 fn heapify_score_entries(entries: &mut [u64]) {
@@ -827,10 +843,15 @@ mod tests {
         ordering.continuation_history[previous_index] = 120;
         ordering.continuation_history[same_side_index] = 80;
 
-        let expected = scaled_history_score(120, CONTINUATION_HISTORY_ORDERING_DIVISOR())
-            + scaled_history_score(80, CONTINUATION_HISTORY_SAME_SIDE_ORDERING_DIVISOR());
+        let expected = 120 * QUIET_ORDERING_WEIGHTS[1] + 80 * QUIET_ORDERING_WEIGHTS[2];
         assert_eq!(
-            ordering.continuation_score(move_context, Piece::Bishop, mv),
+            ordering.continuation_score(
+                Color::White,
+                move_context,
+                Piece::Bishop,
+                mv,
+                [QUIET_ORDERING_WEIGHTS[1], QUIET_ORDERING_WEIGHTS[2]]
+            ),
             expected
         );
     }
