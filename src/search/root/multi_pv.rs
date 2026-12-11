@@ -2,11 +2,16 @@ use crate::Move;
 
 use super::super::{
     moves::move_generation::ordered_root_moves,
-    state::{context::SearchContext, move_context::MoveContext, position::Position},
+    state::{
+        context::SearchContext,
+        move_context::MoveContext,
+        position::Position,
+        stack::{PrincipalVariation, update_pv},
+    },
 };
 use super::{
     depth::search_root_child,
-    outcome::{SearchOutcome, debug_validate_pv, is_better_root_outcome, parent_outcome},
+    outcome::{SearchOutcome, debug_validate_pv, is_better_root_score},
 };
 
 #[derive(Clone, Debug)]
@@ -41,7 +46,7 @@ pub(in crate::search) fn search_root_multi_pv_iteration(
             .map(|result| result.pv.as_slice())
             .unwrap_or(&[]);
         let mv = ordered.mv;
-        let child = search_root_child(
+        let (child, child_pv) = search_root_child(
             position,
             ordered,
             depth,
@@ -53,13 +58,15 @@ pub(in crate::search) fn search_root_multi_pv_iteration(
             false,
             context,
         )?;
-        let outcome = parent_outcome(mv, child);
-        debug_validate_pv(position.board(), &outcome.pv, "MULTIPV");
+        let outcome = -child;
+        let mut pv = PrincipalVariation::new();
+        update_pv(&mut pv, mv, &child_pv);
+        debug_validate_pv(position.board(), &pv, "MULTIPV");
         results.push(RootMoveResult {
             mv,
             score: outcome.score,
             repetition_draw: outcome.repetition_draw,
-            pv: outcome.pv,
+            pv: pv.to_vec(),
         });
     }
 
@@ -67,16 +74,14 @@ pub(in crate::search) fn search_root_multi_pv_iteration(
         let a_outcome = SearchOutcome {
             score: a.score,
             repetition_draw: a.repetition_draw,
-            pv: Vec::new(),
         };
         let b_outcome = SearchOutcome {
             score: b.score,
             repetition_draw: b.repetition_draw,
-            pv: Vec::new(),
         };
-        if is_better_root_outcome(&a_outcome, &b_outcome, root_repetitions) {
+        if is_better_root_score(a.score, a.repetition_draw, &b_outcome, root_repetitions) {
             std::cmp::Ordering::Less
-        } else if is_better_root_outcome(&b_outcome, &a_outcome, root_repetitions) {
+        } else if is_better_root_score(b.score, b.repetition_draw, &a_outcome, root_repetitions) {
             std::cmp::Ordering::Greater
         } else {
             std::cmp::Ordering::Equal

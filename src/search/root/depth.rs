@@ -3,10 +3,15 @@ use crate::Move;
 use super::super::{
     constants::*,
     moves::{move_generation::ordered_root_moves, move_ordering::ScoredMove},
-    state::{context::SearchContext, move_context::MoveContext, position::Position},
+    state::{
+        context::SearchContext,
+        move_context::MoveContext,
+        position::Position,
+        stack::{PrincipalVariation, SearchStack, update_pv},
+    },
     tree::{negamax::negamax, pruning::late_move_reduction},
 };
-use super::outcome::{SearchOutcome, debug_validate_pv, is_better_root_score, parent_outcome};
+use super::outcome::{SearchOutcome, debug_validate_pv, is_better_root_score};
 
 pub(in crate::search) fn search_root_iteration(
     position: &mut Position,
@@ -16,7 +21,7 @@ pub(in crate::search) fn search_root_iteration(
     previous_pv: &[Move],
     completed_depth: u32,
     context: &mut SearchContext<'_>,
-) -> Option<(Move, SearchOutcome)> {
+) -> Option<(Move, SearchOutcome, PrincipalVariation)> {
     let use_aspiration =
         completed_depth > 0 && depth >= ASPIRATION_MIN_DEPTH() && !previous_pv.is_empty();
     let mut window = ASPIRATION_INITIAL_WINDOW();
@@ -38,15 +43,15 @@ pub(in crate::search) fn search_root_iteration(
         let mut best_outcome = SearchOutcome {
             score: i32::MIN,
             repetition_draw: false,
-            pv: Vec::new(),
         };
+        let mut pv = PrincipalVariation::new();
         let mut search_alpha = alpha;
         let pv_move = previous_pv.last().copied();
         let moves = ordered_root_moves(position.board(), candidate_moves, pv_move, context.ordering());
         let is_pv_node = beta > search_alpha.saturating_add(1);
 
         for (searched_moves, ordered) in moves.into_iter().enumerate() {
-            let child = search_root_child(
+            let (child, child_pv) = search_root_child(
                 position,
                 ordered,
                 depth,
@@ -65,7 +70,8 @@ pub(in crate::search) fn search_root_iteration(
                 &best_outcome,
                 root_repetitions,
             ) {
-                best_outcome = parent_outcome(ordered.mv, child);
+                best_outcome = -child;
+                update_pv(&mut pv, ordered.mv, &child_pv);
                 best_move = Some(ordered.mv);
             }
             search_alpha = search_alpha.max(best_outcome.score);
@@ -73,8 +79,8 @@ pub(in crate::search) fn search_root_iteration(
                 break;
             }
         }
-        debug_validate_pv(position.board(), &best_outcome.pv, "ROOTDEPTH");
-        let result = (best_move?, best_outcome);
+        debug_validate_pv(position.board(), &pv, "ROOTDEPTH");
+        let result = (best_move?, best_outcome, pv);
         if !use_aspiration {
             return Some(result);
         }
@@ -110,7 +116,7 @@ pub(in crate::search) fn search_root_child(
     searched_moves: u32,
     is_pv_node: bool,
     context: &mut SearchContext<'_>,
-) -> Option<SearchOutcome> {
+) -> Option<(SearchOutcome, PrincipalVariation)> {
     if context.should_stop() {
         return None;
     }
@@ -128,11 +134,10 @@ pub(in crate::search) fn search_root_child(
     };
     let child_depth = depth - 1;
     let move_context = MoveContext::default().after_move(ordered.mv, ordered.moving_piece);
+    let mut stack = SearchStack::new(move_context, 1);
     let use_pvs = is_pv_node && searched_moves > 0 && beta > alpha.saturating_add(1);
-    let child = if use_pvs {
-        let scout_beta = alpha.saturating_neg();
-        let scout_alpha = scout_beta.saturating_sub(1);
-        let reduction = late_move_reduction(
+    let reduction = if use_pvs {
+        late_move_reduction(
             depth,
             searched_moves,
             true,
@@ -140,63 +145,60 @@ pub(in crate::search) fn search_root_child(
             !crate::chess::checkers(next.previous_board()).is_empty(),
             !crate::chess::checkers(next.board()).is_empty(),
             true,
-            || context.ordering().reduction_adjustment(next.previous_board(), ordered.mv, MoveContext::default(), 0),
-        );
-        let mut scout = negamax(
+            || {
+                context.ordering().reduction_adjustment(
+                    next.previous_board(),
+                    ordered.mv,
+                    MoveContext::default(),
+                    0,
+                )
+            },
+        )
+    } else {
+        0
+    };
+    let scout_beta = alpha.saturating_neg();
+    let scout_alpha = scout_beta.saturating_sub(1);
+    let (search_alpha, search_beta) = if use_pvs {
+        (scout_alpha, scout_beta)
+    } else {
+        (beta.saturating_neg(), alpha.saturating_neg())
+    };
+    let mut child = negamax(
+        &mut next,
+        child_depth.saturating_sub(reduction),
+        search_alpha,
+        search_beta,
+        if use_pvs { &[] } else { child_pv },
+        context,
+        &mut stack,
+    );
+    if use_pvs && reduction > 0 && child.as_ref().is_some_and(|child| -child.score > alpha) {
+        child = negamax(
             &mut next,
-            child_depth.saturating_sub(reduction),
+            child_depth,
             scout_alpha,
             scout_beta,
             &[],
-            move_context,
             context,
-            1,
-            true,
-            None,
+            &mut stack,
         );
-        if reduction > 0 && scout.as_ref().is_some_and(|outcome| -outcome.score > alpha) {
-            scout = negamax(
-                &mut next,
-                child_depth,
-                scout_alpha,
-                scout_beta,
-                &[],
-                move_context,
-                context,
-                1,
-                true,
-                None,
-            );
-        }
-        match scout {
-            Some(outcome) if -outcome.score > alpha && -outcome.score < beta => negamax(
-                &mut next,
-                child_depth,
-                beta.saturating_neg(),
-                alpha.saturating_neg(),
-                child_pv,
-                move_context,
-                context,
-                1,
-                true,
-                None,
-            ),
-            outcome => outcome,
-        }
-    } else {
-        negamax(
+    }
+    if use_pvs
+        && child
+            .as_ref()
+            .is_some_and(|child| -child.score > alpha && -child.score < beta)
+    {
+        child = negamax(
             &mut next,
             child_depth,
             beta.saturating_neg(),
             alpha.saturating_neg(),
             child_pv,
-            move_context,
             context,
-            1,
-            true,
-            None,
-        )
-    };
+            &mut stack,
+        );
+    }
     drop(next);
-    child
+    child.map(|child| (child, stack.pv))
 }
