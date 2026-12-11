@@ -166,9 +166,9 @@ pub(in crate::search) fn negamax(
         let null_depth = depth.saturating_sub(1 + reduction);
         let null_alpha = beta.saturating_neg();
         let null_beta = null_alpha.saturating_add(1);
-        position.make_null_move();
+        let mut next = position.make_null_move();
         let null_result = negamax(
-            position,
+            &mut next,
             null_depth,
             null_alpha,
             null_beta,
@@ -179,7 +179,7 @@ pub(in crate::search) fn negamax(
             false,
             None,
         );
-        position.unmake_null_move();
+        drop(next);
         let null_result = null_result?;
         if -null_result.score >= beta {
             let verified = if should_verify_null_move(depth, sparse_endgame, zugzwang_prone) {
@@ -243,7 +243,7 @@ pub(in crate::search) fn negamax(
                 continue;
             }
 
-            position.make_move_with_checkers(
+            let mut next = position.make_move_with_checkers(
                 ordered.mv,
                 ordered.moving_piece,
                 ordered.captured_piece,
@@ -253,7 +253,7 @@ pub(in crate::search) fn negamax(
             let child_move_context = move_context.after_move(ordered.mv, ordered.moving_piece);
 
             let qsearch = quiescence(
-                position,
+                &mut next,
                 child_alpha,
                 child_beta,
                 child_move_context,
@@ -262,16 +262,16 @@ pub(in crate::search) fn negamax(
                 ply + 1,
             );
             let Some(qsearch) = qsearch else {
-                position.unmake_move();
+                drop(next);
                 return None;
             };
             if -qsearch.score < probcut_beta {
-                position.unmake_move();
+                drop(next);
                 continue;
             }
 
             let reduced = negamax(
-                position,
+                &mut next,
                 probcut_depth,
                 child_alpha,
                 child_beta,
@@ -282,7 +282,7 @@ pub(in crate::search) fn negamax(
                 true,
                 None,
             );
-            position.unmake_move();
+            drop(next);
             let reduced = reduced?;
 
             let score = -reduced.score;
@@ -433,7 +433,7 @@ pub(in crate::search) fn negamax(
             )
         };
 
-        position.make_move_with_checkers(
+        let mut next = position.make_move_with_checkers(
             ordered.mv,
             ordered.moving_piece,
             ordered.captured_piece,
@@ -451,7 +451,7 @@ pub(in crate::search) fn negamax(
         let scout_alpha = scout_beta.saturating_sub(1);
         let child = if reduction > 0 {
             match negamax(
-                position,
+                &mut next,
                 full_depth.saturating_sub(reduction),
                 scout_alpha,
                 scout_beta,
@@ -464,7 +464,7 @@ pub(in crate::search) fn negamax(
             ) {
                 Some(reduced) if -reduced.score <= alpha => Some(reduced),
                 Some(_) => negamax(
-                    position,
+                    &mut next,
                     full_depth,
                     beta.saturating_neg(),
                     alpha.saturating_neg(),
@@ -479,7 +479,7 @@ pub(in crate::search) fn negamax(
             }
         } else if is_pv_node && searched_moves > 0 && beta > alpha.saturating_add(1) {
             match negamax(
-                position,
+                &mut next,
                 full_depth,
                 scout_alpha,
                 scout_beta,
@@ -491,7 +491,7 @@ pub(in crate::search) fn negamax(
                 None,
             ) {
                 Some(scout) if -scout.score > alpha && -scout.score < beta => negamax(
-                    position,
+                    &mut next,
                     full_depth,
                     beta.saturating_neg(),
                     alpha.saturating_neg(),
@@ -506,7 +506,7 @@ pub(in crate::search) fn negamax(
             }
         } else {
             negamax(
-                position,
+                &mut next,
                 full_depth,
                 beta.saturating_neg(),
                 alpha.saturating_neg(),
@@ -518,7 +518,7 @@ pub(in crate::search) fn negamax(
                 None,
             )
         };
-        position.unmake_move();
+        drop(next);
         let child = child?;
         if ordered.captured_piece.is_some() {
             captures_tried += 1;

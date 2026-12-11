@@ -8,7 +8,7 @@ use crate::{Board, Move};
 use super::super::{
     state::{
         context::{PersistentSearchState, SearchContext, SearchContextConfig},
-        position::Position,
+        position::{Position, PositionState},
         position_key::PositionKey,
         transposition::TranspositionTable,
     },
@@ -136,7 +136,8 @@ where
         shared_nodes,
     } = job;
 
-    let mut position = Position::new(board.clone(), game_history);
+    let mut position_state = PositionState::new(board, game_history);
+    let mut position = Position::new(board.clone(), &mut position_state);
     let mut context = SearchContext::new(SearchContextConfig {
         started,
         hard_time_ms: budget.hard_time_ms,

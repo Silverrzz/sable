@@ -169,7 +169,7 @@ pub(in crate::search) fn quiescence(
             None
         };
 
-        position.make_move_with_checkers(
+        let mut next = position.make_move_with_checkers(
             ordered.mv,
             ordered.moving_piece,
             ordered.captured_piece,
@@ -183,7 +183,7 @@ pub(in crate::search) fn quiescence(
             &[]
         };
         let child = quiescence(
-            position,
+            &mut next,
             -beta,
             -alpha,
             child_move_context,
@@ -191,7 +191,7 @@ pub(in crate::search) fn quiescence(
             context,
             ply + 1,
         );
-        position.unmake_move();
+        drop(next);
         let child = child?;
         searched_moves += 1;
         let child_score = -child.score;

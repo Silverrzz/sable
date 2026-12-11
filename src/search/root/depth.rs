@@ -114,7 +114,7 @@ pub(in crate::search) fn search_root_child(
     if context.should_stop() {
         return None;
     }
-    position.make_move_with_checkers(
+    let mut next = position.make_move_with_checkers(
         ordered.mv,
         ordered.moving_piece,
         ordered.captured_piece,
@@ -137,13 +137,13 @@ pub(in crate::search) fn search_root_child(
             searched_moves,
             true,
             ordered.is_quiet,
-            !crate::chess::checkers(position.previous_board()).is_empty(),
-            !crate::chess::checkers(position.board()).is_empty(),
+            !crate::chess::checkers(next.previous_board()).is_empty(),
+            !crate::chess::checkers(next.board()).is_empty(),
             true,
-            || context.ordering().reduction_adjustment(position.previous_board(), ordered.mv, MoveContext::default(), 0),
+            || context.ordering().reduction_adjustment(next.previous_board(), ordered.mv, MoveContext::default(), 0),
         );
         let mut scout = negamax(
-            position,
+            &mut next,
             child_depth.saturating_sub(reduction),
             scout_alpha,
             scout_beta,
@@ -156,7 +156,7 @@ pub(in crate::search) fn search_root_child(
         );
         if reduction > 0 && scout.as_ref().is_some_and(|outcome| -outcome.score > alpha) {
             scout = negamax(
-                position,
+                &mut next,
                 child_depth,
                 scout_alpha,
                 scout_beta,
@@ -170,7 +170,7 @@ pub(in crate::search) fn search_root_child(
         }
         match scout {
             Some(outcome) if -outcome.score > alpha && -outcome.score < beta => negamax(
-                position,
+                &mut next,
                 child_depth,
                 beta.saturating_neg(),
                 alpha.saturating_neg(),
@@ -185,7 +185,7 @@ pub(in crate::search) fn search_root_child(
         }
     } else {
         negamax(
-            position,
+            &mut next,
             child_depth,
             beta.saturating_neg(),
             alpha.saturating_neg(),
@@ -197,6 +197,6 @@ pub(in crate::search) fn search_root_child(
             None,
         )
     };
-    position.unmake_move();
+    drop(next);
     child
 }
