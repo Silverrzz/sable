@@ -6,7 +6,7 @@ mod worker;
 use anyhow::Result;
 use command::{PositionBase, UciCommand, parse_uci_command};
 use input::spawn_stdin_reader;
-pub(crate) use protocol::format_uci_info;
+pub(crate) use protocol::{format_uci_info, normalize_uci_cp};
 use protocol::{
     eval_source_label, format_static_eval_score, format_verbose_eval, write_uci_identification,
 };

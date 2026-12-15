@@ -106,7 +106,7 @@ pub(super) fn format_static_eval_score(eval: &sable_engine::StaticEval) -> Strin
     }
 }
 
-fn normalize_uci_cp(score: i32) -> i32 {
+pub(crate) fn normalize_uci_cp(score: i32) -> i32 {
     let magnitude = score.unsigned_abs();
     if magnitude <= 100 {
         return score;

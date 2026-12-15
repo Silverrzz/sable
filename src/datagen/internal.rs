@@ -33,12 +33,14 @@ pub(crate) struct Args {
     threads: u32,
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     games: Option<u64>,
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = rand::random::<u64>(), hide_default_value = true, help = "Run seed (random by default)")]
     seed: u64,
     #[arg(long, default_value = "dfrc", help = "Opening source: dfrc, none, or a FEN/EPD file")]
     book: String,
-    #[arg(long, default_value = "8")]
+    #[arg(long, default_value = "8-9")]
     plies: String,
+    #[arg(long, default_value_t = 200, help = "Maximum absolute raw opening score")]
+    max_opening_score: u32,
 }
 
 pub(crate) fn run(args: Args) -> Result<()> {
@@ -51,15 +53,16 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .open(&args.output)
         .with_context(|| format!("failed to open {}", args.output.display()))?;
     let mut output = BufWriter::new(file);
+    eprintln!("Seed {} | {} random plies | max opening score ±{}", args.seed, args.plies, args.max_opening_score);
     let shared = Shared::default();
     let mut progress = Progress::new(args.threads);
     thread::scope(|scope| {
         let (tx, rx) = mpsc::sync_channel(args.threads as usize);
-        for id in 0..args.threads {
+        for _ in 0..args.threads {
             let tx = tx.clone();
             let (args, starts, shared) = (&args, &starts, &shared);
             scope.spawn(move || {
-                if let Err(error) = worker(args, starts, plies, id, shared, &tx) {
+                if let Err(error) = worker(args, starts, plies, shared, &tx) {
                     shared.stop.store(true, Relaxed);
                     let _ = tx.send(Err(error));
                 }
@@ -93,6 +96,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
 #[derive(Default)]
 struct Shared {
     next_game: AtomicU64,
+    rejected: AtomicU64,
     positions: AtomicU64,
     nodes: AtomicU64,
     stop: AtomicBool,
@@ -102,12 +106,9 @@ fn worker(
     args: &Args,
     starts: &[String],
     plies: PlyRange,
-    id: u32,
     shared: &Shared,
     output: &SyncSender<Result<Game>>,
 ) -> Result<()> {
-    let mut seed = SplitMix64::new(args.seed.wrapping_add(u64::from(id)));
-    let mut rng = SplitMix64::new(seed.next_u64());
     let request = SearchRequest {
         limits: SearchLimits {
             soft_nodes: Some(args.nodes),
@@ -121,24 +122,39 @@ fn worker(
         if args.games.is_some_and(|games| index >= games) {
             break;
         }
-        let mut searchers = [Engine::default(), Engine::default()];
-        let fen = generate_opening(&starts, plies, &mut rng, &mut searchers[0])?;
-        for searcher in &mut searchers {
-            searcher.set_option("UCI_Chess960", Some("true"))?;
-            searcher.set_fen_with_moves(&fen, &[])?;
-        }
-        let mut board = Board::new();
-        board.set_from_fen(&shredder_fen(&fen))?;
-        let mut game = Game::new(&board);
-        let mut adjudication = Adjudication::default();
-        let mut outcome = board.outcome();
-
-        while outcome == GameOutcome::Ongoing {
+        let mut rng = SplitMix64::for_game(args.seed, index);
+        let (mut board, mut searchers, mut result) = loop {
             if shared.stop.load(Relaxed) {
                 return Ok(());
             }
+            let mut first = Engine::default();
+            let fen = shredder_fen(&generate_opening(starts, plies, &mut rng, &mut first)?);
+            let mut board = Board::new();
+            board.set_from_fen(&fen)?;
+            if board.outcome() != GameOutcome::Ongoing {
+                shared.rejected.fetch_add(1, Relaxed);
+                continue;
+            }
+            first.set_option("UCI_Chess960", Some("true"))?;
+            first.set_fen_with_moves(&fen, &[])?;
+            let result = first.search(&request)?;
+            if result.info.score_cp.unsigned_abs() > args.max_opening_score {
+                shared.nodes.fetch_add(result.info.nodes, Relaxed);
+                shared.rejected.fetch_add(1, Relaxed);
+                continue;
+            }
+            let mut second = Engine::default();
+            second.set_option("UCI_Chess960", Some("true"))?;
+            second.set_fen_with_moves(&fen, &[])?;
+            let mut searchers = [first, second];
+            searchers.swap(0, board.turn() as usize);
+            break (board, searchers, result);
+        };
+        let mut game = Game::new(&board);
+        let mut adjudication = Adjudication::default();
+
+        loop {
             let side = board.turn();
-            let result = searchers[side as usize].search(&request)?;
             let mv = result.best_move
                 .context("search returned no move in an ongoing game")?;
             let score = if side == Colour::White {
@@ -157,10 +173,18 @@ fn worker(
             game.add_move(packed, score.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
             shared.positions.fetch_add(1, Relaxed);
             shared.nodes.fetch_add(result.info.nodes, Relaxed);
-            outcome = adjudication.update(&mut board, score, game.len());
+            let uci_score = crate::uci::normalize_uci_cp(score);
+            let outcome = adjudication.update(&mut board, uci_score, game.len());
+            if outcome != GameOutcome::Ongoing {
+                game.set_outcome(outcome);
+                break;
+            }
+            if shared.stop.load(Relaxed) {
+                return Ok(());
+            }
+            result = searchers[board.turn() as usize].search(&request)?;
         }
 
-        game.set_outcome(outcome);
         if output.send(Ok(game)).is_err() {
             break;
         }
@@ -224,9 +248,9 @@ impl Progress {
             write!(stderr, "\r\x1b[2K")?;
         }
         write!(stderr,
-            "{:02}:{:02}:{:02} | {} workers | {} games | {} positions ({} saved) | {:.0} pos/s | avg {:.0} pos/s | {:.0} nodes/s | {:.1} pos/game",
+            "{:02}:{:02}:{:02} | {} workers | {} games | {} rejected | {} positions ({} saved) | {:.0} pos/s | avg {:.0} pos/s | {:.0} nodes/s | {:.1} pos/game",
             seconds / 3600, seconds / 60 % 60, seconds % 60,
-            self.threads, self.games, positions, self.saved, current, average, nps, length,
+            self.threads, self.games, shared.rejected.load(Relaxed), positions, self.saved, current, average, nps, length,
         )?;
         if finished || !self.terminal {
             writeln!(stderr)?;

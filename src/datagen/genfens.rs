@@ -226,8 +226,15 @@ impl SplitMix64 {
         Self { state: seed }
     }
 
-    pub(super) fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e3779b97f4a7c15);
+    const STEP: u64 = 0x9e3779b97f4a7c15;
+
+    pub(super) fn for_game(seed: u64, index: u64) -> Self {
+        let mut stream = Self::new(seed.wrapping_add(index.wrapping_mul(Self::STEP)));
+        Self::new(stream.next_u64())
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(Self::STEP);
         let mut z = self.state;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
