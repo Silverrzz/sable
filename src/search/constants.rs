@@ -14,6 +14,7 @@ pub(super) const PROMOTION_SCORE: i32 = 900_000_000;
 pub(super) const COUNTER_MOVE_SCORE: i32 = 790_000_000;
 pub(super) const MAX_HISTORY_SCORE: i32 = 8_000_000;
 pub(super) const LMR_SCALE: i32 = 1024;
+pub(super) const QSEARCH_FUTILITY_MARGIN: i32 = 150;
 pub(super) const CORRECTION_HISTORY_UPDATE_DIVISOR: i32 = 466;
 pub(super) const CORRECTION_HISTORY_PAWN_WEIGHT: i32 = 262;
 pub(super) const CORRECTION_HISTORY_BUCKETS: usize = 16_384;
