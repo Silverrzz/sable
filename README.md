@@ -66,7 +66,7 @@ An in-development personal project written in Rust designed to play Chess better
 ## Strength
 |Version|My Estimate|COPE Bullet|COPE Rapid|COPE DFRC Rapid|CCRL 40/15|CCRL FRC 40/2|CCRL Blitz|
 |-|-|-|-|-|-|-|-|
-|3.0.0|3450|3381|3430|3414|3383|3551|3454|
+|3.0.0|3450|3355|3400|3363|3383|3551|3454|
 |2.0.0|3300|-|-|-|3258|3314|-|
 |1.1.0|2900|-|-|-|2915|-|2932
 |1.0.0|2800|-|-|-|-|-|-|
