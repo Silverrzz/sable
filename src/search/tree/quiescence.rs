@@ -13,7 +13,7 @@ use crate::search::{
     moves::{
         move_generation::{MoveFilter, collect_moves_into, priority_move_for_node},
         move_ordering::MovePicker,
-        see::move_checkers,
+        see::{move_checkers, static_exchange_eval_for_move},
     },
     root::outcome::{SearchOutcome, is_better_score, terminal_outcome},
     state::{
@@ -117,6 +117,7 @@ pub(in crate::search) fn quiescence(
         Some(stand_pat)
     };
 
+    let futility = stand_pat.map(|eval| eval + QSEARCH_FUTILITY_MARGIN);
     let pv_move = previous_pv.last().copied();
     let tt_move = tt_entry.and_then(|entry| entry.best_move);
     let priority_move = priority_move_for_node(position.board(), pv_move, tt_move, in_check);
@@ -146,6 +147,23 @@ pub(in crate::search) fn quiescence(
         found_move = true;
         if in_check && searched_moves >= QSEARCH_MAX_EVASION_MOVES() && Some(ordered.mv) != pv_move
         {
+            continue;
+        }
+        if let Some(bound) = futility
+            && bound <= alpha
+            && ordered.see.unwrap_or_else(|| {
+                static_exchange_eval_for_move(
+                    position.board(),
+                    ordered.mv,
+                    ordered.moving_piece,
+                    ordered.captured_piece,
+                )
+            }) <= 0
+        {
+            if bound > best.score {
+                best = terminal_outcome(bound, false);
+                stack.pv.clear();
+            }
             continue;
         }
         let checkers = if !in_check
