@@ -140,7 +140,7 @@ fn static_exchange_eval_on_target(
     let mut gains = [0_i32; 32];
     let mut depth = 0_usize;
     gains[0] = initial_gain;
-    while depth + 1 < gains.len() {
+    while target_piece != Piece::King && depth + 1 < gains.len() {
         let Some((attacker_piece, attacker_square)) =
             least_valuable_attacker(target, attacker_side, parts)
         else {
@@ -167,8 +167,17 @@ pub(in crate::search) fn least_valuable_attacker(
 ) -> Option<(Piece, Square)> {
     for piece in ALL_PIECES {
         let attackers = parts.attackers_for_piece(target, side, piece) & parts.color(side);
-        if let Some(square) = attackers.next_square() {
-            return Some((piece, square));
+        for square in attackers {
+            let mut next = *parts;
+            next.remove_piece(side, piece, square);
+            let king = if piece == Piece::King {
+                target
+            } else {
+                (parts.piece(Piece::King) & parts.color(side)).next_square()?
+            };
+            if (next.attackers_to(king, !side) - target.bitboard()).is_empty() {
+                return Some((piece, square));
+            }
         }
     }
     None
