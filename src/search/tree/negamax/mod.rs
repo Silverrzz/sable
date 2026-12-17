@@ -29,7 +29,7 @@ use crate::search::{
         position::Position,
         position_key::position_key,
         stack::{SearchStack, update_pv},
-        transposition::{Bound, is_mate_score, score_from_tt},
+        transposition::{Bound, is_mate_score, rule50_safe_tt_score, score_from_tt},
     },
 };
 
@@ -126,8 +126,22 @@ pub(in crate::search) fn negamax(
         improving,
     };
 
+    let pruning_eval = if static_eval.can_prune
+        && let (Some(eval), Some(entry)) = (static_eval.corrected, tt_entry)
+        && !is_mate_score(entry.score)
+        && rule50_safe_tt_score(entry.score, crate::chess::halfmove_clock(position.board()))
+    {
+        Some(match entry.bound {
+            Bound::Exact => entry.score,
+            Bound::Lower => eval.max(entry.score),
+            Bound::Upper => eval.min(entry.score),
+        })
+    } else {
+        static_eval.corrected
+    };
+
     if static_eval.can_prune
-        && let Some(eval) = static_eval.corrected
+        && let Some(eval) = pruning_eval
     {
         if let Some(score) = should_reverse_futility_prune(depth, eval, beta, static_eval.improving)
         {
@@ -151,7 +165,7 @@ pub(in crate::search) fn negamax(
             in_check,
             stack.allow_null_move,
         )
-        && let Some(null_eval) = static_eval.corrected.filter(|eval| *eval >= beta)
+        && let Some(null_eval) = pruning_eval.filter(|eval| *eval >= beta)
     {
         let sparse_endgame = is_sparse_pawnless_endgame(position.board());
         let zugzwang_prone = is_zugzwang_prone(position.board());
