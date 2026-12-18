@@ -6,6 +6,7 @@ use std::{
 use crate::{Board, Move};
 
 use super::super::{
+    constants::TIME_MANAGER_NODE_MIN_DEPTH,
     state::{
         context::{PersistentSearchState, SearchContext, SearchContextConfig},
         position::{Position, PositionState},
@@ -162,6 +163,7 @@ where
     if !candidate_moves.is_empty() {
         let requested_multi_pv = (multi_pv as usize).min(candidate_moves.len());
         let mut previous_multi_pv = Vec::<RootMoveResult>::new();
+        let mut move_nodes = vec![0_u64; candidate_moves.len()];
         for nominal_depth in 1..=max_depth {
             let depth = lazy_smp_worker_depth(nominal_depth, worker_id, max_depth);
             if depth <= completed_depth {
@@ -193,6 +195,7 @@ where
                     context.local_nodes(),
                     best_result.mv,
                     best_result.score,
+                    None,
                 );
                 best_move = Some(best_result.mv);
                 best_score = best_result.score;
@@ -218,13 +221,14 @@ where
                 continue;
             }
 
-            let Some((iteration_move, iteration_outcome, pv)) = search_root_iteration(
+            let Some((iteration_move, iteration_outcome, pv, best_move_nodes)) = search_root_iteration(
                 &mut position,
                 candidate_moves,
                 depth,
                 best_score,
                 &best_pv,
                 completed_depth,
+                &mut move_nodes,
                 &mut context,
             ) else {
                 break;
@@ -234,6 +238,7 @@ where
                 context.local_nodes(),
                 iteration_move,
                 iteration_outcome.score,
+                (depth >= TIME_MANAGER_NODE_MIN_DEPTH()).then_some(best_move_nodes),
             );
             if should_defer_repetition_root_switch(
                 completed_depth,

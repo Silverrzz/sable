@@ -20,8 +20,10 @@ pub(in crate::search) fn search_root_iteration(
     previous_score: i32,
     previous_pv: &[Move],
     completed_depth: u32,
+    move_nodes: &mut [u64],
     context: &mut SearchContext<'_>,
-) -> Option<(Move, SearchOutcome, PrincipalVariation)> {
+) -> Option<(Move, SearchOutcome, PrincipalVariation, u64)> {
+    move_nodes.fill(0);
     let use_aspiration =
         completed_depth > 0 && depth >= ASPIRATION_MIN_DEPTH() && !previous_pv.is_empty();
     let mut window = ASPIRATION_INITIAL_WINDOW();
@@ -40,6 +42,7 @@ pub(in crate::search) fn search_root_iteration(
         context.refresh_static_eval_at_ply(position, MoveContext::default(), 0);
         let root_repetitions = position.root_repetition_count();
         let mut best_move = None;
+        let mut best_move_nodes = 0;
         let mut best_outcome = SearchOutcome {
             score: i32::MIN,
             repetition_draw: false,
@@ -51,6 +54,7 @@ pub(in crate::search) fn search_root_iteration(
         let is_pv_node = beta > search_alpha.saturating_add(1);
 
         for (searched_moves, ordered) in moves.into_iter().enumerate() {
+            let before = context.local_nodes();
             let (child, child_pv) = search_root_child(
                 position,
                 ordered,
@@ -63,6 +67,7 @@ pub(in crate::search) fn search_root_iteration(
                 is_pv_node,
                 context,
             )?;
+            move_nodes[ordered.ordinal] += context.local_nodes() - before;
             let score = -child.score;
             if is_better_root_score(
                 score,
@@ -73,6 +78,7 @@ pub(in crate::search) fn search_root_iteration(
                 best_outcome = -child;
                 update_pv(&mut pv, ordered.mv, &child_pv);
                 best_move = Some(ordered.mv);
+                best_move_nodes = move_nodes[ordered.ordinal];
             }
             search_alpha = search_alpha.max(best_outcome.score);
             if search_alpha >= beta {
@@ -80,7 +86,7 @@ pub(in crate::search) fn search_root_iteration(
             }
         }
         debug_validate_pv(position.board(), &pv, "ROOTDEPTH");
-        let result = (best_move?, best_outcome, pv);
+        let result = (best_move?, best_outcome, pv, best_move_nodes);
         if !use_aspiration {
             return Some(result);
         }

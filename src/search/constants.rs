@@ -168,6 +168,9 @@ define_tunable_parameters!(
     (INCREMENT_TIME_PERMILLE, increment_time_permille_parameter, u64, 903, 500, 1100, 25.0),
     (HARD_TIME_SOFT_MULTIPLIER_PERMILLE, hard_time_soft_multiplier_permille_parameter, u64, 4458, 2000, 8000, 250.0),
     (HARD_TIME_CLOCK_PERMILLE, hard_time_clock_permille_parameter, u64, 869, 600, 950, 25.0),
+    (TIME_MANAGER_NODE_BASE, time_manager_node_base_parameter, u64, 1250, 1000, 1600, 25.0),
+    (TIME_MANAGER_NODE_SCALE, time_manager_node_scale_parameter, u64, 500, 100, 1200, 50.0),
+    (TIME_MANAGER_NODE_MIN_DEPTH, time_manager_node_min_depth_parameter, u32, 5, 1, 12, 0.5),
     (TIME_MANAGER_MIN_PREDICTION_DEPTH, time_manager_min_prediction_depth_parameter, u32, 1, 1, 5, 0.5),
     (TIME_MANAGER_DEFAULT_NODE_GROWTH_PERMILLE, time_manager_default_node_growth_permille_parameter, u64, 3522, 2000, 5000, 100.0),
     (TIME_MANAGER_MIN_NODE_GROWTH_PERMILLE, time_manager_min_node_growth_permille_parameter, u64, 1708, 1000, 2000, 50.0),
@@ -223,6 +226,9 @@ static SPSA_PARAMETERS: &[fn() -> &'static TunableParameter] = &[
     q_delta_pruning_margin_parameter,
     draw_preference_max_score_parameter,
     root_repetition_defer_min_score_parameter,
+    time_manager_node_base_parameter,
+    time_manager_node_scale_parameter,
+    time_manager_node_min_depth_parameter,
 ];
 
 fn find_spsa_parameter(name: &str) -> Option<&'static TunableParameter> {

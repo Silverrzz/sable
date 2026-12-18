@@ -21,6 +21,7 @@ pub(in crate::search) struct IterativeTimeManager {
     last_score: Option<i32>,
     last_score_delta: Option<i32>,
     fail_low_multiplier_per_mille: u64,
+    node_multiplier_per_mille: u64,
     score_stability: u32,
 }
 
@@ -39,6 +40,7 @@ impl IterativeTimeManager {
             last_score: None,
             last_score_delta: None,
             fail_low_multiplier_per_mille: 1_000,
+            node_multiplier_per_mille: 1_000,
             score_stability: 0,
         }
     }
@@ -83,6 +85,7 @@ impl IterativeTimeManager {
         total_nodes: u64,
         best_move: Move,
         score: i32,
+        best_move_nodes: Option<u64>,
     ) {
         let iteration_nodes = total_nodes.saturating_sub(self.previous_total_nodes);
         let iteration_ms = elapsed_ms.saturating_sub(self.previous_elapsed_ms);
@@ -91,6 +94,13 @@ impl IterativeTimeManager {
         self.previous_iteration_nodes = self.last_iteration_nodes;
         self.last_iteration_nodes = Some(iteration_nodes);
         self.last_iteration_ms = Some(iteration_ms);
+        self.node_multiplier_per_mille = match best_move_nodes {
+            Some(nodes) if iteration_nodes > 0 => {
+                let adjustment = nodes.saturating_mul(TIME_MANAGER_NODE_SCALE()) / iteration_nodes;
+                TIME_MANAGER_NODE_BASE().saturating_sub(adjustment)
+            }
+            _ => 1_000,
+        };
 
         if self.last_best_move == Some(best_move) {
             self.best_move_stability = self.best_move_stability.saturating_add(1);
@@ -176,6 +186,8 @@ impl IterativeTimeManager {
             .saturating_mul(score_factor)
             .saturating_div(1_000)
             .saturating_mul(self.fail_low_multiplier_per_mille)
+            .saturating_div(1_000)
+            .saturating_mul(self.node_multiplier_per_mille)
             .saturating_div(1_000)
             .clamp(
                 TIME_MANAGER_MIN_SOFT_MULTIPLIER(),
