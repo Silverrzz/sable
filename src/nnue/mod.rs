@@ -30,7 +30,7 @@ const Q: i32 = 64;
 const EVAL_SCALE: i64 = 400;
 
 const INPUT: usize = 779;
-const L1: usize = 1536;
+const L1: usize = 768;
 const L2: usize = 16;
 const L3: usize = 32;
 
@@ -57,4 +57,4 @@ struct Network {
     l3b: i32,
 }
 
-const _: () = assert!(size_of::<Network>() == 2_424_960);
+const _: () = assert!(size_of::<Network>() == 1_214_592);

@@ -48,7 +48,7 @@ fn main() {
     });
     assert_eq!(
         bytes.len(),
-        2_424_960,
+        1_214_592,
         "Expected a packed 779-input Goliath network in '{}'",
         source.display()
     );
