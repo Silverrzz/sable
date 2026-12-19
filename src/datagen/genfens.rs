@@ -241,7 +241,11 @@ impl SplitMix64 {
         z ^ (z >> 31)
     }
 
-    fn index(&mut self, len: usize) -> usize {
+    pub(super) fn fraction(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    pub(super) fn index(&mut self, len: usize) -> usize {
         debug_assert!(len > 0);
         (self.next_u64() % len as u64) as usize
     }
