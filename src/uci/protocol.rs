@@ -94,7 +94,7 @@ fn format_uci_score(info: &sable_engine::SearchInfo) -> String {
     if let Some(score_mate) = info.score_mate {
         format!("score mate {score_mate}")
     } else {
-        format!("score cp {}", normalize_uci_cp(info.score_cp))
+        format!("score cp {}", info.score_cp)
     }
 }
 
@@ -102,16 +102,8 @@ pub(super) fn format_static_eval_score(eval: &sable_engine::StaticEval) -> Strin
     if let Some(score_mate) = eval.score_mate {
         format!("score mate {score_mate}")
     } else {
-        format!("score cp {}", normalize_uci_cp(eval.score_cp))
+        format!("score cp {}", eval.score_cp)
     }
-}
-
-pub(crate) fn normalize_uci_cp(score: i32) -> i32 {
-    let magnitude = score.unsigned_abs();
-    if magnitude <= 100 {
-        return score;
-    }
-    score.signum() * ((f64::from(magnitude) * 100.0).sqrt().round() as i32)
 }
 
 pub(super) fn eval_source_label(source: sable_engine::StaticEvalSource) -> &'static str {
