@@ -225,7 +225,7 @@ pub(in crate::search) fn should_reverse_futility_prune(
         return None;
     }
     let score = static_eval.saturating_sub(reverse_futility_margin(depth, improving));
-    (score >= beta).then_some(score)
+    (score >= beta).then_some((static_eval + beta) / 2)
 }
 
 #[inline]
