@@ -151,7 +151,9 @@ pub(in crate::search) fn negamax(
             in_check,
             stack.allow_null_move,
         )
-        && let Some(null_eval) = static_eval.corrected.filter(|eval| *eval >= beta)
+        && let Some(null_eval) = static_eval.corrected
+        && null_eval >= beta
+            + (NULL_MOVE_BASE_MARGIN() - NULL_MOVE_MARGIN_PER_DEPTH() * depth as i32).max(0)
     {
         let sparse_endgame = is_sparse_pawnless_endgame(position.board());
         let zugzwang_prone = is_zugzwang_prone(position.board());
