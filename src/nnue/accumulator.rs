@@ -5,6 +5,7 @@ use crate::{
     chess,
     evaluation::PieceContribution,
     pieces::ALL_PIECES,
+    search::{MATERIAL_SCALE_BASE, MATERIAL_SCALE_MINOR, MATERIAL_SCALE_QUEEN, MATERIAL_SCALE_ROOK},
 };
 
 use super::{FeatureUpdates, INPUT, L1, NET, PieceFeature, feed_forward};
@@ -32,8 +33,13 @@ impl Accumulator {
         let weights = &NET.l0w[768 + bucket];
         let stm = chess::side_to_move(board);
         let score = feed_forward(&self.values[stm as usize], &self.values[!stm as usize], weights);
+        let minors = chess::pieces(board, Piece::Knight) | chess::pieces(board, Piece::Bishop);
+        let scale = MATERIAL_SCALE_BASE() + MATERIAL_SCALE_MINOR() * minors.len()
+            + MATERIAL_SCALE_ROOK() * chess::pieces(board, Piece::Rook).len()
+            + MATERIAL_SCALE_QUEEN() * chess::pieces(board, Piece::Queen).len();
+        let scaled = i64::from(score) * i64::from(scale) / 32_768;
         const LIMIT: i32 = -crate::evaluation::LOSS_SCORE - crate::search::MAX_ORDERING_PLY as i32 - 1;
-        score.clamp(-LIMIT, LIMIT)
+        scaled.clamp(i64::from(-LIMIT), i64::from(LIMIT)) as i32
     }
 
     pub(crate) fn piece_contributions(board: &Board, base_score: i32) -> Vec<PieceContribution> {

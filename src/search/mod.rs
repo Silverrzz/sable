@@ -9,7 +9,8 @@ mod uci_info;
 
 pub(crate) use constants::{
     DEFAULT_TIME_ALLOCATION_DIVISOR, HARD_TIME_CLOCK_PERMILLE, HARD_TIME_SOFT_MULTIPLIER_PERMILLE,
-    INCREMENT_TIME_PERMILLE, set_spsa_parameter,
+    INCREMENT_TIME_PERMILLE, MATERIAL_SCALE_BASE, MATERIAL_SCALE_MINOR, MATERIAL_SCALE_QUEEN,
+    MATERIAL_SCALE_ROOK, set_spsa_parameter,
 };
 pub use constants::{SpsaParameter, spsa_parameters};
 pub(crate) use root::candidates::select_candidate_moves;

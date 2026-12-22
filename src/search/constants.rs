@@ -100,6 +100,10 @@ macro_rules! define_tunable_parameters {
 }
 
 define_tunable_parameters!(
+    (MATERIAL_SCALE_BASE, material_scale_base_parameter, u32, 26500, 20000, 32768, 500.0),
+    (MATERIAL_SCALE_MINOR, material_scale_minor_parameter, u32, 450, 0, 900, 45.0),
+    (MATERIAL_SCALE_ROOK, material_scale_rook_parameter, u32, 650, 0, 1300, 65.0),
+    (MATERIAL_SCALE_QUEEN, material_scale_queen_parameter, u32, 1250, 0, 2500, 125.0),
     (QUIET_HISTORY_PRUNING_BASE, quiet_history_pruning_base_parameter, i32, -59, -10000, 0, 256.0),
     (QUIET_HISTORY_PRUNING_SCALE, quiet_history_pruning_scale_parameter, i32, -2508, -10000, 0, 256.0),
     (MAX_CORRECTION_HISTORY_SCORE, max_correction_history_score_parameter, i32, 521, 402, 670, 54.0),
@@ -197,6 +201,10 @@ define_tunable_parameters!(
 );
 
 static SPSA_PARAMETERS: &[fn() -> &'static TunableParameter] = &[
+    material_scale_base_parameter,
+    material_scale_minor_parameter,
+    material_scale_rook_parameter,
+    material_scale_queen_parameter,
     quiet_history_pruning_base_parameter,
     quiet_history_pruning_scale_parameter,
     max_correction_history_score_parameter,
