@@ -23,7 +23,7 @@ pub fn backend_name() -> &'static str {
 }
 
 static NET: Network =
-    unsafe { std::mem::transmute(*include_bytes!(concat!(env!("OUT_DIR"), "/goliath.nnue"))) };
+    unsafe { std::mem::transmute(*include_bytes!(concat!(env!("OUT_DIR"), "/network.nnue"))) };
 
 const Q0: i16 = 255;
 const Q: i32 = 64;
