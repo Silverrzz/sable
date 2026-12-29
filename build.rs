@@ -20,7 +20,7 @@ fn main() {
         .filter_map(env::var_os)
         .find(|path| !path.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest_dir.join("nets/mishhvar.nnue"));
+        .unwrap_or_else(|| manifest_dir.join("nets/mishhvar_2.nnue"));
     println!("cargo:rerun-if-changed={}", source.display());
 
     if let Ok(release_id) = env::var("SABLE_RELEASE_ID")
@@ -42,18 +42,18 @@ fn main() {
 
     let bytes = fs::read(&source).unwrap_or_else(|error| {
         panic!(
-            "Could not read network '{}': {error}. Run make or set SABLE_EVAL_FILE to a Goliath checkpoint.",
+            "Could not read network '{}': {error}. Run make or set SABLE_EVAL_FILE to a compatible NNUE file.",
             source.display()
         )
     });
     assert_eq!(
         bytes.len(),
         2_424_960,
-        "Expected a packed 779-input Goliath network in '{}'",
+        "Expected a packed 779-input network in '{}'",
         source.display()
     );
     let embedded_hash = fnv1a64(&bytes);
-    fs::write(out_dir.join("goliath.nnue"), bytes).expect("Could not embed Goliath network");
+    fs::write(out_dir.join("network.nnue"), bytes).expect("Could not embed network");
     println!(
         "cargo:rustc-env=SABLE_ENGINE_EMBEDDED_EVAL_LABEL={}",
         display_label(&source)
