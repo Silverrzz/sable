@@ -4,7 +4,7 @@ use crate::{
     search::MAX_ORDERING_PLY,
 };
 
-use super::{Accumulator, FeatureUpdates, PieceFeature, should_mirror};
+use super::{Accumulator, FeatureUpdates, PieceFeature, king_bucket, should_mirror};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Evaluation {
@@ -131,7 +131,9 @@ impl Nnue {
         self.stack[self.cursor].dirty = [true; 2];
         self.stack[self.cursor].needs_refresh = self.stack[self.cursor - 1].needs_refresh;
 
-        if piece == Piece::King && should_mirror(src) != should_mirror(dest) {
+        if piece == Piece::King
+            && (should_mirror(src) != should_mirror(dest) || king_bucket(src, stm) != king_bucket(dest, stm))
+        {
             self.stack[self.cursor].needs_refresh[stm as usize] = true;
         }
     }

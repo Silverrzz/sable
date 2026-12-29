@@ -221,7 +221,7 @@ fn push_verbose_eval_summary(out: &mut String, veval: &sable_engine::VerboseEval
 
     if let Some([low, mean, high]) = veval.expectiles_stm_cp {
         out.push_str(&format!(
-            " Falcrest 10/50/90   {low:+} {mean:+} {high:+} cp (side to move)\n"
+            " Djar 10/50/90   {low:+} {mean:+} {high:+} cp (side to move)\n"
         ));
         if let Some(spread) = veval.uncertainty_cp() {
             out.push_str(&format!(

@@ -20,7 +20,7 @@ fn main() {
         .filter_map(env::var_os)
         .find(|path| !path.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest_dir.join("nets/falcrest.nnue"));
+        .unwrap_or_else(|| manifest_dir.join("nets/djar.nnue"));
     println!("cargo:rerun-if-changed={}", source.display());
 
     if let Ok(release_id) = env::var("SABLE_RELEASE_ID")
@@ -48,8 +48,8 @@ fn main() {
     });
     assert_eq!(
         bytes.len(),
-        2_425_216,
-        "Expected a packed 779-input, three-output Falcrest network in '{}'",
+        9_503_104,
+        "Expected a packed 3083-input, three-output Djar network in '{}'",
         source.display()
     );
     let embedded_hash = fnv1a64(&bytes);

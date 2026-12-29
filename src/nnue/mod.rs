@@ -16,7 +16,7 @@ use feature::{FeatureUpdates, PieceFeature};
 use inference::feed_forward;
 pub(crate) use nnue::{Evaluation, Nnue};
 
-use crate::{Square, chess::File};
+use crate::{Color, Square, chess::File};
 
 pub fn backend_name() -> &'static str {
     inference::BACKEND_NAME
@@ -29,7 +29,19 @@ const Q0: i16 = 255;
 const Q: i32 = 64;
 const EVAL_SCALE: i64 = 400;
 
-const INPUT: usize = 779;
+const KING_BUCKETS: usize = 4;
+const KING_LAYOUT: [u8; 64] = [
+    0, 0, 1, 1, 1, 1, 0, 0,
+    2, 2, 2, 2, 2, 2, 2, 2,
+    3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3,
+];
+const PIECE_INPUTS: usize = KING_BUCKETS * 768;
+const INPUT: usize = PIECE_INPUTS + 11;
 const L1: usize = 1536;
 const L2: usize = 16;
 const L3: usize = 32;
@@ -39,6 +51,11 @@ fn scale_output(output: i32, skip: i32) -> i32 {
     let skip = i64::from(skip) * i64::from(Q.pow(3) / 256);
     let scaled = (i64::from(output) + skip) * EVAL_SCALE;
     (scaled / i64::from(Q.pow(4))) as i32
+}
+
+#[inline]
+fn king_bucket(king: Square, perspective: Color) -> usize {
+    KING_LAYOUT[king as usize ^ (56 * perspective as usize)] as usize
 }
 
 #[inline]
@@ -58,7 +75,7 @@ struct Network {
     l3b: [i32; HEADS],
 }
 
-const _: () = assert!(size_of::<Network>() == 2_425_216);
+const _: () = assert!(size_of::<Network>() == 9_503_104);
 
 #[repr(align(64))]
 struct OutputWeights([[i32; L3]; HEADS]);
