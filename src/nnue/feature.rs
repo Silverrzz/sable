@@ -1,6 +1,6 @@
 use crate::{Color, Piece, Square};
 
-use super::should_mirror;
+use super::{king_bucket, should_mirror};
 
 #[derive(Debug, Copy, Clone)]
 pub struct PieceFeature {
@@ -25,7 +25,10 @@ impl PieceFeature {
             sq ^= 7;
         }
 
-        usize::from(self.color != perspective) * 384 + self.piece as usize * 64 + sq
+        king_bucket(king, perspective) * 768
+            + usize::from(self.color != perspective) * 384
+            + self.piece as usize * 64
+            + sq
     }
 }
 

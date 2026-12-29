@@ -4,7 +4,9 @@ use crate::{
     search::MAX_ORDERING_PLY,
 };
 
-use super::{Accumulator, FeatureUpdates, PieceFeature, should_mirror};
+use super::{
+    Accumulator, FeatureUpdates, KING_BUCKETS, PieceFeature, accumulator::FinnyEntry, refresh_index,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Evaluation {
@@ -22,15 +24,21 @@ impl Evaluation {
 
 pub struct Nnue {
     stack: Vec<Accumulator>,
+    finny: Box<[[FinnyEntry; KING_BUCKETS * 2]; 2]>,
     cursor: usize,
 }
 
 impl Nnue {
     #[inline]
     pub fn new(board: &Board) -> Self {
-        let mut stack = vec![Accumulator::default(); MAX_ORDERING_PLY + 1];
-        stack[0] = Accumulator::from_board(board);
-        Self { stack, cursor: 0 }
+        let mut nnue = Self {
+            stack: vec![Accumulator::default(); MAX_ORDERING_PLY + 1],
+            finny: Box::new([[FinnyEntry::default(); KING_BUCKETS * 2]; 2]),
+            cursor: 0,
+        };
+        nnue.reset(board, Color::White);
+        nnue.reset(board, Color::Black);
+        nnue
     }
 
     #[inline]
@@ -41,7 +49,9 @@ impl Nnue {
 
     #[inline]
     fn reset(&mut self, board: &Board, perspective: Color) {
-        self.stack[self.cursor].reset(board, perspective);
+        let index = refresh_index(chess::king(board, perspective), perspective);
+        let entry = &mut self.finny[perspective as usize][index];
+        self.stack[self.cursor].refresh(board, perspective, entry);
     }
 
     #[inline]
@@ -131,7 +141,7 @@ impl Nnue {
         self.stack[self.cursor].dirty = [true; 2];
         self.stack[self.cursor].needs_refresh = self.stack[self.cursor - 1].needs_refresh;
 
-        if piece == Piece::King && should_mirror(src) != should_mirror(dest) {
+        if piece == Piece::King && refresh_index(src, stm) != refresh_index(dest, stm) {
             self.stack[self.cursor].needs_refresh[stm as usize] = true;
         }
     }

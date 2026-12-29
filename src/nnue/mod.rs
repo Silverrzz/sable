@@ -16,7 +16,7 @@ use feature::{FeatureUpdates, PieceFeature};
 use inference::feed_forward;
 pub(crate) use nnue::{Evaluation, Nnue};
 
-use crate::{Square, chess::File};
+use crate::{Color, Square, chess::File};
 
 pub fn backend_name() -> &'static str {
     inference::BACKEND_NAME
@@ -27,9 +27,21 @@ static NET: Network =
 
 const Q0: i16 = 255;
 const Q: i32 = 64;
-const EVAL_SCALE: i64 = 400;
+const EVAL_SCALE: i64 = 378;
 
-const INPUT: usize = 779;
+const KING_BUCKETS: usize = 8;
+const KING_LAYOUT: [u8; 32] = [
+    0, 0, 1, 2,
+    3, 3, 4, 4,
+    5, 5, 6, 6,
+    5, 5, 6, 6,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+];
+const PIECE_INPUTS: usize = KING_BUCKETS * 768;
+const INPUT: usize = PIECE_INPUTS + 11;
 const L1: usize = 1536;
 const L2: usize = 16;
 const L3: usize = 32;
@@ -42,7 +54,19 @@ fn scale_output(output: i32, skip: i32) -> i32 {
 }
 
 #[inline]
-pub fn should_mirror(sq: Square) -> bool {
+fn king_bucket(king: Square, perspective: Color) -> usize {
+    let rank = king.rank().relative_to(perspective) as usize;
+    let file = king.file() as usize;
+    KING_LAYOUT[4 * rank + file.min(7 - file)] as usize
+}
+
+#[inline]
+fn refresh_index(king: Square, perspective: Color) -> usize {
+    king_bucket(king, perspective) + KING_BUCKETS * usize::from(should_mirror(king))
+}
+
+#[inline]
+fn should_mirror(sq: Square) -> bool {
     sq.file() as u8 > File::D as u8
 }
 
@@ -58,7 +82,7 @@ struct Network {
     l3b: [i32; HEADS],
 }
 
-const _: () = assert!(size_of::<Network>() == 2_425_216);
+const _: () = assert!(size_of::<Network>() == 18_940_288);
 
 #[repr(align(64))]
 struct OutputWeights([[i32; L3]; HEADS]);

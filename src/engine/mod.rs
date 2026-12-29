@@ -78,7 +78,7 @@ impl Engine {
     }
 
     pub fn active_nnue_architecture_id(&self) -> Option<NnueArchitectureId> {
-        Some(NnueArchitectureId::Falcrest)
+        Some(NnueArchitectureId::Lucia)
     }
 
     pub fn loaded_nnue_architecture_id(&self) -> Option<NnueArchitectureId> {

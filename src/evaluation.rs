@@ -9,12 +9,12 @@ pub(crate) const LOSS_SCORE: i32 = -30_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NnueArchitectureId {
-    Falcrest,
+    Lucia,
 }
 
 impl NnueArchitectureId {
     pub fn as_str(self) -> &'static str {
-        "falcrest"
+        "lucia"
     }
 }
 
