@@ -59,7 +59,12 @@ fn king_bucket(king: Square, perspective: Color) -> usize {
 }
 
 #[inline]
-pub fn should_mirror(sq: Square) -> bool {
+fn refresh_index(king: Square, perspective: Color) -> usize {
+    king_bucket(king, perspective) + KING_BUCKETS * usize::from(should_mirror(king))
+}
+
+#[inline]
+fn should_mirror(sq: Square) -> bool {
     sq.file() as u8 > File::D as u8
 }
 

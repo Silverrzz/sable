@@ -2,12 +2,24 @@ use arrayvec::ArrayVec;
 
 use crate::{
     Board, Color, Piece, Square,
-    chess,
+    chess::{self, BitBoard},
     evaluation::PieceContribution,
     pieces::ALL_PIECES,
 };
 
 use super::{FeatureUpdates, HEADS, INPUT, L1, NET, PIECE_INPUTS, PieceFeature, feed_forward};
+
+#[derive(Clone, Copy)]
+pub(super) struct FinnyEntry {
+    values: [i16; L1],
+    pieces: [[BitBoard; 6]; 2],
+}
+
+impl Default for FinnyEntry {
+    fn default() -> Self {
+        Self { values: NET.l0b, pieces: [[BitBoard::EMPTY; 6]; 2] }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Accumulator {
@@ -20,8 +32,9 @@ pub struct Accumulator {
 impl Accumulator {
     pub fn from_board(board: &Board) -> Self {
         let mut accumulator = Self::default();
-        accumulator.reset(board, Color::White);
-        accumulator.reset(board, Color::Black);
+        for perspective in [Color::White, Color::Black] {
+            accumulator.refresh(board, perspective, &mut FinnyEntry::default());
+        }
         accumulator
     }
 
@@ -112,30 +125,46 @@ impl Accumulator {
         self.dirty[perspective as usize] = false;
     }
 
-    #[inline]
-    pub fn reset(&mut self, board: &Board, perspective: Color) {
+    pub(super) fn refresh(&mut self, board: &Board, perspective: Color, entry: &mut FinnyEntry) {
         let king = chess::king(board, perspective);
-        let mut adds: ArrayVec<usize, 64> = ArrayVec::new();
+        let mut adds = ArrayVec::<_, 64>::new();
+        let mut subs = ArrayVec::<_, 64>::new();
 
-        for sq in chess::colors(board, Color::White) | chess::colors(board, Color::Black) {
-            let piece = chess::piece_on(board, sq).unwrap();
-            let color = chess::color_on(board, sq).unwrap();
-            adds.push(PieceFeature::new(piece, color, sq).to_index(king, perspective));
+        for color in [Color::White, Color::Black] {
+            for piece in ALL_PIECES {
+                let previous = &mut entry.pieces[color as usize][piece as usize];
+                let current = chess::colored_pieces(board, color, piece);
+                let weights = |sq| &NET.l0w[PieceFeature::new(piece, color, sq).to_index(king, perspective)];
+                for sq in current - *previous {
+                    adds.push(weights(sq));
+                }
+                for sq in *previous - current {
+                    subs.push(weights(sq));
+                }
+                *previous = current;
+            }
         }
 
-        let weights = &NET.l0w;
-        let (chunks, rem) = adds.as_chunks();
-        let values = &mut self.values[perspective as usize];
-        *values = NET.l0b;
-
-        for &[add1, add2, add3, add4] in chunks {
-            acc_add4(values, weights, add1, add2, add3, add4);
+        const BLOCK: usize = 128;
+        const { assert!(L1.is_multiple_of(BLOCK)) };
+        for (i, block) in entry.values.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+            let mut sums = *block;
+            for weights in &adds {
+                let delta = &weights.as_chunks::<BLOCK>().0[i];
+                for j in 0..BLOCK {
+                    sums[j] = sums[j].wrapping_add(delta[j]);
+                }
+            }
+            for weights in &subs {
+                let delta = &weights.as_chunks::<BLOCK>().0[i];
+                for j in 0..BLOCK {
+                    sums[j] = sums[j].wrapping_sub(delta[j]);
+                }
+            }
+            *block = sums;
         }
 
-        for &add in rem {
-            acc_add(values, weights, add);
-        }
-
+        self.values[perspective as usize] = entry.values;
         self.dirty[perspective as usize] = false;
         self.needs_refresh[perspective as usize] = false;
     }
@@ -150,14 +179,6 @@ impl Default for Accumulator {
             needs_refresh: [false; 2],
             updates: FeatureUpdates::default(),
         }
-    }
-}
-
-#[inline]
-fn acc_add(values: &mut [i16; L1], weights: &[[i16; L1]; INPUT], add: usize) {
-    let add = &weights[add];
-    for i in 0..L1 {
-        values[i] = values[i].wrapping_add(add[i]);
     }
 }
 
@@ -213,28 +234,5 @@ pub fn acc_add2_sub2(
             .wrapping_add(add2[i])
             .wrapping_sub(sub1[i])
             .wrapping_sub(sub2[i]);
-    }
-}
-
-#[inline]
-fn acc_add4(
-    values: &mut [i16; L1],
-    weights: &[[i16; L1]; INPUT],
-    add1: usize,
-    add2: usize,
-    add3: usize,
-    add4: usize,
-) {
-    let add1 = &weights[add1];
-    let add2 = &weights[add2];
-    let add3 = &weights[add3];
-    let add4 = &weights[add4];
-
-    for i in 0..L1 {
-        values[i] = values[i]
-            .wrapping_add(add1[i])
-            .wrapping_add(add2[i])
-            .wrapping_add(add3[i])
-            .wrapping_add(add4[i]);
     }
 }
