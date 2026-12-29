@@ -148,7 +148,7 @@ define_tunable_parameters!(
     (REVERSE_FUTILITY_MARGIN_PER_DEPTH, reverse_futility_margin_per_depth_parameter, i32, 64, 0, 300, 15.0),
     (REVERSE_FUTILITY_IMPROVING_BASE_MARGIN, reverse_futility_improving_base_margin_parameter, i32, -35, -100, 400, 20.0),
     (REVERSE_FUTILITY_IMPROVING_MARGIN_PER_DEPTH, reverse_futility_improving_margin_per_depth_parameter, i32, 64, 0, 300, 15.0),
-    (REVERSE_FUTILITY_NEUTRAL_SPREAD, reverse_futility_neutral_spread_parameter, i32, 480, 240, 720, 32.0),
+    (REVERSE_FUTILITY_NEUTRAL_SPREAD, reverse_futility_neutral_spread_parameter, i32, 404, 240, 720, 32.0),
     (REVERSE_FUTILITY_UNCERTAINTY_DIVISOR, reverse_futility_uncertainty_divisor_parameter, i32, 1024, 256, 2048, 128.0),
     (REVERSE_FUTILITY_UNCERTAINTY_LIMIT_PERCENT, reverse_futility_uncertainty_limit_percent_parameter, i32, 25, 0, 50, 3.0),
     (RAZOR_MAX_DEPTH, razor_max_depth_parameter, u32, 2, 1, 6, 0.5),
