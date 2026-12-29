@@ -7,9 +7,9 @@ use super::{
         apply_mate_distance_pruning, can_try_see_pruning, can_use_static_eval,
         can_use_static_eval_pruning, internal_iterative_reduction, is_see_prune_candidate,
         is_sparse_pawnless_endgame, is_zugzwang_prone, late_move_reduction, null_move_reduction,
-        requires_full_mate_search, should_futility_prune_quiet, should_prune_late_quiet,
-        should_reverse_futility_prune, should_try_null_move, should_try_razoring,
-        should_verify_null_move,
+        requires_full_mate_search, reverse_futility_margin, should_futility_prune_quiet,
+        should_prune_late_quiet, should_try_null_move, should_try_razoring, should_verify_null_move,
+        uncertainty_margin_adjustment,
     },
     quiescence::quiescence,
     scoring::immediate_terminal_score,
@@ -107,10 +107,12 @@ pub(in crate::search) fn negamax(
         return Some(terminal_outcome(score, false));
     }
     let can_eval = can_use_static_eval(repetition, in_check, alpha, beta);
+    let mut cached = None;
+    let mut nnue = |pos: &mut Position| *cached.get_or_insert_with(|| pos.eval_with_uncertainty());
     let raw_static_eval = can_eval.then(|| {
         tt_entry
             .and_then(|entry| entry.static_eval())
-            .unwrap_or_else(|| position.eval())
+            .unwrap_or_else(|| nnue(position).score)
     });
     let corrected_static_eval = raw_static_eval
         .map(|raw| context.corrected_static_eval(position.board(), raw, move_context));
@@ -129,9 +131,15 @@ pub(in crate::search) fn negamax(
     if static_eval.can_prune
         && let Some(eval) = static_eval.corrected
     {
-        if let Some(score) = should_reverse_futility_prune(depth, eval, beta, static_eval.improving)
-        {
-            return Some(terminal_outcome(score, false));
+        if depth <= REVERSE_FUTILITY_MAX_DEPTH() {
+            let base_margin = reverse_futility_margin(depth, improving);
+            let gap = eval.saturating_sub(beta);
+            let adjustment = uncertainty_margin_adjustment(base_margin, gap, || nnue(position));
+            let margin = base_margin + adjustment;
+
+            if gap >= margin {
+                return Some(terminal_outcome((eval + beta) / 2, false));
+            }
         }
         if should_try_razoring(depth, eval, alpha) {
             let mut razor_stack = SearchStack::new(move_context, ply);
