@@ -4,12 +4,10 @@ use crate::{Board, Move, chess::MoveGenState};
 
 use super::{
     pruning::{
-        apply_mate_distance_pruning, can_try_see_pruning, can_use_static_eval,
-        can_use_static_eval_pruning, internal_iterative_reduction, is_see_prune_candidate,
+        apply_mate_distance_pruning, can_use_static_eval, futility_margin, internal_iterative_reduction,
         is_sparse_pawnless_endgame, is_zugzwang_prone, late_move_reduction, null_move_reduction,
-        requires_full_mate_search, reverse_futility_margin, should_futility_prune_quiet,
-        should_prune_late_quiet, should_try_null_move, should_try_razoring, should_verify_null_move,
-        uncertainty_margin_adjustment,
+        requires_full_mate_search, reverse_futility_margin, see_pruning_margin, should_prune_late_quiet,
+        should_try_null_move, should_try_razoring, should_verify_null_move, uncertainty_margin_adjustment,
     },
     quiescence::quiescence,
     scoring::immediate_terminal_score,
@@ -19,7 +17,7 @@ use crate::search::{
     moves::{
         move_generation::{MoveFilter, collect_moves_into, priority_move_for_node},
         move_ordering::{MovePicker, ScoredMove},
-        see::{move_checkers, static_exchange_eval_for_move, static_exchange_eval_for_quiet_move},
+        see::static_exchange_eval_for_quiet_move,
     },
     root::outcome::{SearchOutcome, is_better_score, terminal_outcome},
     state::{
@@ -34,14 +32,6 @@ use crate::search::{
 };
 
 use tt::tt_cutoff;
-
-#[derive(Clone, Copy)]
-pub(super) struct StaticEvalState {
-    pub(super) raw: Option<i32>,
-    pub(super) corrected: Option<i32>,
-    pub(super) can_prune: bool,
-    pub(super) improving: bool,
-}
 
 pub(in crate::search) fn negamax(
     position: &mut Position,
@@ -121,16 +111,9 @@ pub(in crate::search) fn negamax(
     if let Some(eval) = corrected_static_eval {
         context.record_static_eval_at_ply(ply, eval);
     }
-    let static_eval = StaticEvalState {
-        raw: raw_static_eval,
-        corrected: corrected_static_eval,
-        can_prune: can_use_static_eval_pruning(repetition, is_pv_node, in_check, alpha, beta),
-        improving,
-    };
 
-    if static_eval.can_prune
-        && let Some(eval) = static_eval.corrected
-    {
+    let pruning_eval = corrected_static_eval.filter(|_| !is_pv_node);
+    if let Some(eval) = pruning_eval {
         if depth <= REVERSE_FUTILITY_MAX_DEPTH() {
             let base_margin = reverse_futility_margin(depth, improving);
             let gap = eval.saturating_sub(beta);
@@ -159,7 +142,7 @@ pub(in crate::search) fn negamax(
             in_check,
             stack.allow_null_move,
         )
-        && let Some(null_eval) = static_eval.corrected.filter(|eval| *eval >= beta)
+        && let Some(null_eval) = corrected_static_eval.filter(|eval| *eval >= beta)
     {
         let sparse_endgame = is_sparse_pawnless_endgame(position.board());
         let zugzwang_prone = is_zugzwang_prone(position.board());
@@ -206,12 +189,9 @@ pub(in crate::search) fn negamax(
     }
 
     if depth >= PROBCUT_MIN_DEPTH()
-        && !is_pv_node
-        && !in_check
+        && pruning_eval.is_some()
         && !needs_full_mate_search
-        && !repetition
         && excluded_move.is_none()
-        && static_eval.corrected.is_some()
     {
         let probcut_beta = beta.saturating_add(PROBCUT_MARGIN());
         let child_alpha = probcut_beta.saturating_neg();
@@ -230,15 +210,7 @@ pub(in crate::search) fn negamax(
         );
 
         while let Some(ordered) = moves.next(position.board(), context.ordering()) {
-            let see = ordered.see.unwrap_or_else(|| {
-                static_exchange_eval_for_move(
-                    position.board(),
-                    ordered.mv,
-                    ordered.moving_piece,
-                    ordered.captured_piece,
-                )
-            });
-            if see < PROBCUT_SEE_THRESHOLD() {
+            if ordered.tactical_see(position.board()) < PROBCUT_SEE_THRESHOLD() {
                 continue;
             }
 
@@ -289,13 +261,20 @@ pub(in crate::search) fn negamax(
                     score,
                     Bound::Lower,
                     Some(ordered.mv),
-                    static_eval.raw,
+                    raw_static_eval,
                     ply,
                 );
                 return Some(terminal_outcome(score, false));
             }
         }
     }
+
+    let futility_bound = pruning_eval
+        .filter(|_| depth <= FUTILITY_MAX_DEPTH())
+        .map(|eval| eval.saturating_add(futility_margin(depth, improving)));
+    let can_prune_see =
+        !is_pv_node && !in_check && !needs_full_mate_search && depth <= SEE_PRUNING_MAX_DEPTH();
+    let see_threshold = -see_pruning_margin(depth);
 
     let pv_move = previous_pv.last().copied();
     let tt_move = tt_entry.and_then(|entry| entry.best_move);
@@ -323,40 +302,34 @@ pub(in crate::search) fn negamax(
             continue;
         }
         found_move = true;
-        let capture_prune = see_capture_prune(
-            position.board(),
-            ordered,
-            depth,
-            is_pv_node,
-            in_check,
-            needs_full_mate_search,
-            pv_move,
-            captures_tried,
-        );
-        if capture_prune.pruned {
-            captures_tried += 1;
-            continue;
-        }
-        let checkers = capture_prune.checkers.or_else(|| {
-            ordered.is_quiet.then(|| {
-                move_checkers(
-                    position.board(),
-                    ordered.mv,
-                    ordered.moving_piece,
-                    ordered.captured_piece,
-                )
-            })
-        });
+
+        let prune_see = can_prune_see && Some(ordered.mv) != pv_move;
+        let checkers = if ordered.is_quiet {
+            Some(ordered.checkers(position.board()))
+        } else if prune_see
+            && captures_tried > 0
+            && ordered.captured_piece.is_some()
+            && ordered.tactical_see(position.board()) < see_threshold
+        {
+            let checkers = ordered.checkers(position.board());
+            if checkers.is_empty() {
+                captures_tried += 1;
+                continue;
+            }
+            Some(checkers)
+        } else {
+            None
+        };
         let gives_check = checkers.is_some_and(|checkers| !checkers.is_empty());
-        if should_static_prune_quiet(
-            static_eval,
-            depth,
-            alpha,
-            ordered,
-            searched_moves,
-            gives_check,
-        ) {
-            continue;
+
+        let late_quiet = ordered.is_quiet && searched_moves > 0 && !gives_check;
+        if late_quiet && pruning_eval.is_some() {
+            if futility_bound.is_some_and(|bound| bound <= alpha) {
+                continue;
+            }
+            if should_prune_late_quiet(depth, searched_moves, ordered.score, improving) {
+                continue;
+            }
         }
         if ordered.is_quiet
             && !in_check
@@ -372,18 +345,13 @@ pub(in crate::search) fn negamax(
             moves.skip_quiets();
             continue;
         }
-        if see_quiet_prune(
-            position.board(),
-            ordered,
-            depth,
-            is_pv_node,
-            in_check,
-            needs_full_mate_search,
-            pv_move,
-            searched_moves,
-            gives_check,
-        ) {
-            continue;
+        if late_quiet && prune_see {
+            let see = static_exchange_eval_for_quiet_move(
+                position.board(), ordered.mv, ordered.moving_piece,
+            );
+            if see < see_threshold {
+                continue;
+            }
         }
 
         let extension = if excluded_move.is_some()
@@ -443,7 +411,7 @@ pub(in crate::search) fn negamax(
                 ordered.is_quiet,
                 in_check,
                 gives_check,
-                static_eval.improving,
+                improving,
                 || {
                     context.ordering().reduction_adjustment(
                         position.board(),
@@ -555,8 +523,8 @@ pub(in crate::search) fn negamax(
     let best_move = stack.pv.last().copied();
     if use_tt
         && !best.repetition_draw
-        && let Some(raw_eval) = static_eval.raw
-        && let Some(corrected_eval) = static_eval.corrected
+        && let Some(raw_eval) = raw_static_eval
+        && let Some(corrected_eval) = corrected_static_eval
         && should_update_correction_history(
             position.board(),
             best_move,
@@ -580,112 +548,11 @@ pub(in crate::search) fn negamax(
             best.score,
             bound,
             best_move,
-            static_eval.raw,
+            raw_static_eval,
             ply,
         );
     }
     Some(best)
-}
-
-struct SeeCapturePruneResult {
-    checkers: Option<crate::chess::BitBoard>,
-    pruned: bool,
-}
-
-fn see_capture_prune(
-    board: &Board,
-    ordered: ScoredMove,
-    depth: u32,
-    is_pv_node: bool,
-    in_check: bool,
-    needs_full_mate_search: bool,
-    pv_move: Option<Move>,
-    captures_tried: u32,
-) -> SeeCapturePruneResult {
-    if in_check || needs_full_mate_search || Some(ordered.mv) == pv_move {
-        return SeeCapturePruneResult {
-            checkers: None,
-            pruned: false,
-        };
-    }
-    let Some(captured_piece) = ordered.captured_piece else {
-        return SeeCapturePruneResult {
-            checkers: None,
-            pruned: false,
-        };
-    };
-    if !can_try_see_pruning(depth, is_pv_node, captures_tried) {
-        return SeeCapturePruneResult {
-            checkers: None,
-            pruned: false,
-        };
-    }
-    let see = ordered.see.unwrap_or_else(|| {
-        static_exchange_eval_for_move(
-            board,
-            ordered.mv,
-            ordered.moving_piece,
-            ordered.captured_piece,
-        )
-    });
-    if !is_see_prune_candidate(depth, is_pv_node, captures_tried, see) {
-        return SeeCapturePruneResult {
-            checkers: None,
-            pruned: false,
-        };
-    }
-    let checkers = move_checkers(
-        board,
-        ordered.mv,
-        ordered.moving_piece,
-        Some(captured_piece),
-    );
-    SeeCapturePruneResult {
-        checkers: Some(checkers),
-        pruned: checkers.is_empty(),
-    }
-}
-
-fn see_quiet_prune(
-    board: &Board,
-    ordered: ScoredMove,
-    depth: u32,
-    is_pv_node: bool,
-    in_check: bool,
-    needs_full_mate_search: bool,
-    pv_move: Option<Move>,
-    searched_moves: u32,
-    gives_check: bool,
-) -> bool {
-    if in_check
-        || needs_full_mate_search
-        || !ordered.is_quiet
-        || gives_check
-        || Some(ordered.mv) == pv_move
-        || !can_try_see_pruning(depth, is_pv_node, searched_moves)
-    {
-        return false;
-    }
-    let see = static_exchange_eval_for_quiet_move(board, ordered.mv, ordered.moving_piece);
-    is_see_prune_candidate(depth, is_pv_node, searched_moves, see)
-}
-
-fn should_static_prune_quiet(
-    static_eval: StaticEvalState,
-    depth: u32,
-    alpha: i32,
-    ordered: ScoredMove,
-    searched_moves: u32,
-    gives_check: bool,
-) -> bool {
-    if !static_eval.can_prune || !ordered.is_quiet || searched_moves == 0 || gives_check {
-        return false;
-    }
-    let Some(eval) = static_eval.corrected else {
-        return false;
-    };
-    should_futility_prune_quiet(depth, eval, alpha, static_eval.improving)
-        || should_prune_late_quiet(depth, searched_moves, ordered.score, static_eval.improving)
 }
 
 fn record_cutoff_and_failures(

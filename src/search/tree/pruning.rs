@@ -154,17 +154,6 @@ pub(in crate::search) fn can_use_static_eval(
 }
 
 #[inline]
-pub(in crate::search) fn can_use_static_eval_pruning(
-    repetition: bool,
-    is_pv_node: bool,
-    in_check: bool,
-    alpha: i32,
-    beta: i32,
-) -> bool {
-    !is_pv_node && can_use_static_eval(repetition, in_check, alpha, beta)
-}
-
-#[inline]
 pub(in crate::search) fn is_non_mate_search_window(alpha: i32, beta: i32) -> bool {
     alpha > LOSS_SCORE + MATE_PRUNING_GUARD && beta < -LOSS_SCORE - MATE_PRUNING_GUARD
 }
@@ -233,36 +222,6 @@ pub(super) fn uncertainty_margin_adjustment(
 #[inline]
 pub(in crate::search) fn should_try_razoring(depth: u32, static_eval: i32, alpha: i32) -> bool {
     depth <= RAZOR_MAX_DEPTH() && static_eval.saturating_add(razor_margin(depth)) <= alpha
-}
-
-#[inline]
-pub(in crate::search) fn should_futility_prune_quiet(
-    depth: u32,
-    static_eval: i32,
-    alpha: i32,
-    improving: bool,
-) -> bool {
-    depth <= FUTILITY_MAX_DEPTH()
-        && static_eval.saturating_add(futility_margin(depth, improving)) <= alpha
-}
-
-#[inline]
-pub(in crate::search) fn is_see_prune_candidate(
-    depth: u32,
-    is_pv_node: bool,
-    searched_moves: u32,
-    see: i32,
-) -> bool {
-    can_try_see_pruning(depth, is_pv_node, searched_moves) && see < -see_pruning_margin(depth)
-}
-
-#[inline]
-pub(in crate::search) fn can_try_see_pruning(
-    depth: u32,
-    is_pv_node: bool,
-    searched_moves: u32,
-) -> bool {
-    depth <= SEE_PRUNING_MAX_DEPTH() && !is_pv_node && searched_moves > 0
 }
 
 #[inline]

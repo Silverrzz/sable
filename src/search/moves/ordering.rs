@@ -6,7 +6,7 @@ use arrayvec::ArrayVec;
 
 use super::{
     move_generation::{MoveFilter, tactical_move_score_with_history},
-    see::static_exchange_eval_for_move,
+    see::{move_checkers, static_exchange_eval_for_move},
 };
 use crate::search::constants::*;
 use crate::search::state::move_context::{ContextMove, MoveContext};
@@ -372,6 +372,20 @@ pub(in crate::search) struct ScoredMove {
     pub(in crate::search) moving_piece: Piece,
     pub(in crate::search) captured_piece: Option<Piece>,
     pub(in crate::search) see: Option<i32>,
+}
+
+impl ScoredMove {
+    #[inline]
+    pub(in crate::search) fn tactical_see(&self, board: &Board) -> i32 {
+        self.see.unwrap_or_else(|| {
+            static_exchange_eval_for_move(board, self.mv, self.moving_piece, self.captured_piece)
+        })
+    }
+
+    #[inline]
+    pub(in crate::search) fn checkers(&self, board: &Board) -> BitBoard {
+        move_checkers(board, self.mv, self.moving_piece, self.captured_piece)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -13,7 +13,6 @@ use crate::search::{
     moves::{
         move_generation::{MoveFilter, collect_moves_into, priority_move_for_node},
         move_ordering::MovePicker,
-        see::{move_checkers, static_exchange_eval_for_move},
     },
     root::outcome::{SearchOutcome, is_better_score, terminal_outcome},
     state::{
@@ -151,14 +150,7 @@ pub(in crate::search) fn quiescence(
         }
         if let Some(bound) = futility
             && bound <= alpha
-            && ordered.see.unwrap_or_else(|| {
-                static_exchange_eval_for_move(
-                    position.board(),
-                    ordered.mv,
-                    ordered.moving_piece,
-                    ordered.captured_piece,
-                )
-            }) <= 0
+            && ordered.tactical_see(position.board()) <= 0
         {
             if bound > best.score {
                 best = terminal_outcome(bound, false);
@@ -178,12 +170,7 @@ pub(in crate::search) fn quiescence(
                 ordered.moving_piece,
             )
         {
-            let checkers = move_checkers(
-                position.board(),
-                ordered.mv,
-                ordered.moving_piece,
-                Some(captured_piece),
-            );
+            let checkers = ordered.checkers(position.board());
             if checkers.is_empty() {
                 continue;
             }
