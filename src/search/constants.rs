@@ -200,35 +200,9 @@ define_tunable_parameters!(
 );
 
 static SPSA_PARAMETERS: &[fn() -> &'static TunableParameter] = &[
-    quiet_history_pruning_base_parameter,
-    quiet_history_pruning_scale_parameter,
-    max_correction_history_score_parameter,
-    correction_history_minor_weight_parameter,
-    correction_history_non_pawn_weight_parameter,
-    correction_history_previous_weight_parameter,
-    correction_history_same_side_weight_parameter,
-    correction_history_pawn_update_scale_parameter,
-    correction_history_minor_update_scale_parameter,
-    correction_history_non_pawn_update_scale_parameter,
-    correction_history_previous_update_scale_parameter,
-    correction_history_same_side_update_scale_parameter,
-    aspiration_initial_window_parameter,
-    lmr_base_parameter,
-    lmr_depth_move_weight_parameter,
-    lmr_history_weight_parameter,
-    lmr_continuation_history_weight_parameter,
-    lmr_history_divisor_parameter,
-    lmr_history_max_adjustment_parameter,
-    lmr_killer_protection_parameter,
-    lmr_counter_move_protection_parameter,
-    singular_extension_base_margin_parameter,
-    triple_singular_extension_base_margin_parameter,
     reverse_futility_neutral_spread_parameter,
     reverse_futility_uncertainty_divisor_parameter,
     reverse_futility_uncertainty_limit_percent_parameter,
-    q_delta_pruning_margin_parameter,
-    draw_preference_max_score_parameter,
-    root_repetition_defer_min_score_parameter,
 ];
 
 fn find_spsa_parameter(name: &str) -> Option<&'static TunableParameter> {
