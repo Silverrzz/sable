@@ -12,13 +12,15 @@ use super::{
 pub(crate) struct Evaluation {
     pub score: i32,
     pub uncertainty: Option<i32>,
+    pub upside: Option<i32>,
 }
 
 impl Evaluation {
     #[inline]
     pub(crate) fn from_heads([low, score, high]: [i32; 3]) -> Self {
         let uncertainty = (low <= score && score <= high).then_some(high - low);
-        Self { score, uncertainty }
+        let upside = uncertainty.map(|_| high - score);
+        Self { score, uncertainty, upside }
     }
 
     #[inline]

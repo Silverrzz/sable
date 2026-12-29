@@ -271,7 +271,17 @@ pub(in crate::search) fn negamax(
 
     let futility_bound = pruning_eval
         .filter(|_| depth <= FUTILITY_MAX_DEPTH())
-        .map(|eval| eval.saturating_add(futility_margin(depth, improving)));
+        .map(|eval| {
+            let mut margin = futility_margin(depth, improving);
+            let gap = alpha - eval;
+            let limit = margin / 5;
+            if (margin - limit..margin + limit).contains(&gap)
+                && let Some(upside) = nnue(position).upside
+            {
+                margin += (margin * (upside - 220) / 500).clamp(-limit, limit);
+            }
+            eval.saturating_add(margin)
+        });
     let can_prune_see =
         !is_pv_node && !in_check && !needs_full_mate_search && depth <= SEE_PRUNING_MAX_DEPTH();
     let see_threshold = -see_pruning_margin(depth);
