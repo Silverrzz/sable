@@ -14,7 +14,7 @@ mod nnue;
 pub(crate) use accumulator::Accumulator;
 use feature::{FeatureUpdates, PieceFeature};
 use inference::feed_forward;
-pub(crate) use nnue::Nnue;
+pub(crate) use nnue::{Evaluation, Nnue};
 
 use crate::{Square, chess::File};
 
@@ -33,6 +33,7 @@ const INPUT: usize = 779;
 const L1: usize = 1536;
 const L2: usize = 16;
 const L3: usize = 32;
+const HEADS: usize = 3;
 
 fn scale_output(output: i32, skip: i32) -> i32 {
     let skip = i64::from(skip) * i64::from(Q.pow(3) / 256);
@@ -53,8 +54,25 @@ struct Network {
     l1b: [i32; L2],
     l2w: [[i32; L3]; (L2 - 1) * 2],
     l2b: [i32; L3],
-    l3w: [i32; L3],
-    l3b: i32,
+    l3w: [[i32; HEADS]; L3],
+    l3b: [i32; HEADS],
 }
 
-const _: () = assert!(size_of::<Network>() == 2_424_960);
+const _: () = assert!(size_of::<Network>() == 2_425_216);
+
+#[repr(align(64))]
+struct OutputWeights([[i32; L3]; HEADS]);
+
+static OUTPUT: OutputWeights = {
+    let mut weights = [[0; L3]; HEADS];
+    let mut i = 0;
+    while i < L3 {
+        let mut head = 0;
+        while head < HEADS {
+            weights[head][i] = NET.l3w[i][head];
+            head += 1;
+        }
+        i += 1;
+    }
+    OutputWeights(weights)
+};

@@ -6,6 +6,20 @@ use crate::{
 
 use super::{Accumulator, FeatureUpdates, PieceFeature, should_mirror};
 
+#[derive(Clone, Copy)]
+pub(crate) struct Evaluation {
+    pub score: i32,
+    pub uncertainty: Option<i32>,
+}
+
+impl Evaluation {
+    #[inline]
+    pub(crate) fn from_heads([low, score, high]: [i32; 3]) -> Self {
+        let uncertainty = (low <= score && score <= high).then_some(high - low);
+        Self { score, uncertainty }
+    }
+}
+
 pub struct Nnue {
     stack: Vec<Accumulator>,
     cursor: usize,
@@ -20,8 +34,9 @@ impl Nnue {
     }
 
     #[inline]
-    pub fn eval(&self, board: &Board) -> i32 {
-        self.stack[self.cursor].eval(board)
+    pub fn eval(&mut self, board: &Board) -> Evaluation {
+        self.update(board);
+        Evaluation::from_heads(self.stack[self.cursor].heads(board))
     }
 
     #[inline]
@@ -30,7 +45,7 @@ impl Nnue {
     }
 
     #[inline]
-    pub fn update(&mut self, board: &Board) {
+    fn update(&mut self, board: &Board) {
         for perspective in [Color::White, Color::Black] {
             if self.stack[self.cursor].needs_refresh[perspective as usize] {
                 self.reset(board, perspective);

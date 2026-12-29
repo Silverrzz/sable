@@ -7,7 +7,7 @@ use crate::{
     pieces::ALL_PIECES,
 };
 
-use super::{FeatureUpdates, INPUT, L1, NET, PieceFeature, feed_forward};
+use super::{FeatureUpdates, HEADS, INPUT, L1, NET, PieceFeature, feed_forward};
 
 #[derive(Debug, Clone)]
 pub struct Accumulator {
@@ -27,13 +27,18 @@ impl Accumulator {
 
     #[inline]
     pub fn eval(&self, board: &Board) -> i32 {
+        self.heads(board)[1]
+    }
+
+    #[inline]
+    pub fn heads(&self, board: &Board) -> [i32; HEADS] {
         let hmc = usize::from(chess::halfmove_clock(board)).min(100);
         let bucket = if hmc <= 5 { 0 } else { hmc.div_ceil(10) };
         let weights = &NET.l0w[768 + bucket];
         let stm = chess::side_to_move(board);
-        let score = feed_forward(&self.values[stm as usize], &self.values[!stm as usize], weights);
         const LIMIT: i32 = -crate::evaluation::LOSS_SCORE - crate::search::MAX_ORDERING_PLY as i32 - 1;
-        score.clamp(-LIMIT, LIMIT)
+        feed_forward(&self.values[stm as usize], &self.values[!stm as usize], weights)
+            .map(|score| score.clamp(-LIMIT, LIMIT))
     }
 
     pub(crate) fn piece_contributions(board: &Board, base_score: i32) -> Vec<PieceContribution> {

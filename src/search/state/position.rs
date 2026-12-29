@@ -52,7 +52,11 @@ impl<'a> Position<'a> {
 
     #[inline]
     pub(in crate::search) fn eval(&mut self) -> i32 {
-        self.state.nnue.update(&self.board);
+        self.eval_with_uncertainty().score
+    }
+
+    #[inline]
+    pub(in crate::search) fn eval_with_uncertainty(&mut self) -> crate::nnue::Evaluation {
         self.state.nnue.eval(&self.board)
     }
 

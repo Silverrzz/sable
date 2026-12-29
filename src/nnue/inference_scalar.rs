@@ -1,8 +1,12 @@
-use super::{L1, L2, NET, Q, Q0, scale_output};
+use super::{HEADS, L1, L2, NET, OUTPUT, Q, Q0, scale_output};
 
 pub(super) const BACKEND_NAME: &str = "scalar";
 
-pub(super) fn feed_forward(us: &[i16; L1], them: &[i16; L1], hmc: &[i16; L1]) -> i32 {
+pub(super) fn feed_forward(
+    us: &[i16; L1],
+    them: &[i16; L1],
+    hmc: &[i16; L1],
+) -> [i32; HEADS] {
     let mut activations = [0; L1];
     for (values, output) in [us, them].into_iter().zip(activations.chunks_exact_mut(L1 / 2)) {
         for (index, activation) in output.iter_mut().enumerate() {
@@ -42,8 +46,11 @@ pub(super) fn feed_forward(us: &[i16; L1], them: &[i16; L1], hmc: &[i16; L1]) ->
         }
     }
 
-    let output = l2.into_iter().zip(&NET.l3w).fold(NET.l3b, |sum, (value, &weight)| {
-        sum.wrapping_add(value.clamp(0, Q.pow(3)).wrapping_mul(weight))
-    });
-    scale_output(output, l1[L2 - 1])
+    let activations = l2.map(|value| value.clamp(0, Q.pow(3)));
+    std::array::from_fn(|head| {
+        let output = activations.iter().zip(&OUTPUT.0[head]).fold(NET.l3b[head], |sum, (&value, &weight)| {
+            sum.wrapping_add(value.wrapping_mul(weight))
+        });
+        scale_output(output, l1[L2 - 1])
+    })
 }

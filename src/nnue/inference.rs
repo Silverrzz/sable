@@ -2,7 +2,7 @@
 
 use std::mem::MaybeUninit;
 
-use super::{L1, L2, L3, NET, Q, Q0, scale_output};
+use super::{HEADS, L1, L2, L3, NET, OUTPUT, Q, Q0, scale_output};
 
 #[cfg(target_arch = "aarch64")]
 #[path = "simd/neon.rs"]
@@ -194,17 +194,19 @@ fn propagate_l2(act_l1: &[i32; L2 * 2]) -> [i32; L3] {
     }
 }
 
-fn propagate_l3(act_l2: &[i32; L3]) -> i32 {
+fn propagate_l3(act_l2: &[i32; L3]) -> [i32; HEADS] {
     use simd::i32s::*;
     unsafe {
-        let mut sum = splat(0);
+        let mut sums = [splat(0); HEADS];
         for i in (0..L3).step_by(LANES) {
             let l = load(act_l2.as_ptr().add(i));
-            let r = load(NET.l3w.as_ptr().add(i));
-            sum = add(sum, mul(l, r));
+            for head in 0..HEADS {
+                let r = load(OUTPUT.0[head].as_ptr().add(i));
+                sums[head] = add(sums[head], mul(l, r));
+            }
         }
 
-        reduce_add(sum).wrapping_add(NET.l3b)
+        std::array::from_fn(|head| reduce_add(sums[head]).wrapping_add(NET.l3b[head]))
     }
 }
 
@@ -212,9 +214,9 @@ pub fn feed_forward(
     us: &[i16; L1],
     them: &[i16; L1],
     hmc: &[i16; L1],
-) -> i32 {
+) -> [i32; HEADS] {
     let act_ft = activate_ft(us, them, hmc);
     let (act_l1, skip) = propagate_l1(&act_ft);
     let act_l2 = propagate_l2(&act_l1);
-    scale_output(propagate_l3(&act_l2), skip)
+    propagate_l3(&act_l2).map(|output| scale_output(output, skip))
 }
