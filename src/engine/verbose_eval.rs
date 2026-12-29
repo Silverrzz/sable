@@ -1,7 +1,7 @@
 use crate::{
     Board, Color, Piece,
     evaluation::{PieceContribution, material_score_for_white},
-    nnue::Accumulator,
+    nnue::{Accumulator, Evaluation},
     pieces::ALL_PIECES,
     search::{StaticEval, StaticEvalSource},
 };
@@ -19,10 +19,17 @@ pub struct VerboseEval {
     pub black_king_square: u8,
     pub material_score_white_cp: i32,
     pub nnue_score_white_cp: Option<i32>,
+    pub expectiles_stm_cp: Option<[i32; 3]>,
     pub final_score_stm_cp: i32,
     pub side_to_move: Color,
     pub source: StaticEvalSource,
     pub piece_contributions: Vec<PieceContribution>,
+}
+
+impl VerboseEval {
+    pub fn uncertainty_cp(&self) -> Option<i32> {
+        Evaluation::from_heads(self.expectiles_stm_cp?).uncertainty
+    }
 }
 
 pub(super) fn build_verbose_eval(board: &Board, static_eval: StaticEval) -> VerboseEval {
@@ -43,6 +50,7 @@ pub(super) fn build_verbose_eval(board: &Board, static_eval: StaticEval) -> Verb
         black_king_square,
         material_score_white_cp,
         nnue_score_white_cp,
+        expectiles_stm_cp: nnue_score_white_cp.map(|_| Accumulator::from_board(board).heads(board)),
         final_score_stm_cp: static_eval.score_cp,
         side_to_move: crate::chess::side_to_move(board),
         source: static_eval.source,

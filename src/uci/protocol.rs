@@ -173,7 +173,7 @@ fn push_value_rank(out: &mut String, veval: &sable_engine::VerboseEval, rank: u8
         match &veval.squares[sq_idx] {
             Some(p) if p.piece != Piece::King => {
                 if let Some(value_pawns) = verbose_piece_value_pawns(veval, sq_idx) {
-                    out.push_str(&format!(" {value_pawns:+.2} |"));
+                    out.push_str(&format!("{value_pawns:^+7.2}|"));
                 } else {
                     out.push_str("       |");
                 }
@@ -217,6 +217,20 @@ fn push_verbose_eval_summary(out: &mut String, veval: &sable_engine::VerboseEval
         out.push_str(&format!(
             " NNUE evaluation     {nnue_pawns:+.2} (white side)\n"
         ));
+    }
+
+    if let Some([low, mean, high]) = veval.expectiles_stm_cp {
+        out.push_str(&format!(
+            " Falcrest 10/50/90   {low:+} {mean:+} {high:+} cp (side to move)\n"
+        ));
+        if let Some(spread) = veval.uncertainty_cp() {
+            out.push_str(&format!(
+                " Uncertainty         {spread} cp (downside {}, upside {})\n",
+                mean - low, high - mean
+            ));
+        } else {
+            out.push_str(" Uncertainty         unavailable (crossed heads)\n");
+        }
     }
 
     let final_white_cp = match veval.side_to_move {
