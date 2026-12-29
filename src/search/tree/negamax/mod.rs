@@ -275,7 +275,8 @@ pub(in crate::search) fn negamax(
             let mut margin = futility_margin(depth, improving);
             let gap = alpha - eval;
             let limit = margin / 5;
-            if (margin - limit..margin + limit).contains(&gap)
+            if depth <= 2
+                && (margin - limit..margin + limit).contains(&gap)
                 && let Some(upside) = nnue(position).upside
             {
                 margin += (margin * (upside - 220) / 500).clamp(-limit, limit);
