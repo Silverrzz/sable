@@ -27,7 +27,7 @@ static NET: Network =
 
 const Q0: i16 = 255;
 const Q: i32 = 64;
-const EVAL_SCALE: i64 = 400;
+const EVAL_SCALE: i64 = 378;
 
 const KING_BUCKETS: usize = 4;
 const KING_LAYOUT: [u8; 64] = [
