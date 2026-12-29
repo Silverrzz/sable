@@ -215,17 +215,19 @@ pub(in crate::search) fn see_pruning_margin(depth: u32) -> i32 {
 }
 
 #[inline]
-pub(in crate::search) fn should_reverse_futility_prune(
-    depth: u32,
-    static_eval: i32,
-    beta: i32,
-    improving: bool,
-) -> Option<i32> {
-    if depth > REVERSE_FUTILITY_MAX_DEPTH() {
-        return None;
+pub(super) fn uncertainty_margin_adjustment(
+    base: i32,
+    gap: i32,
+    evaluate: impl FnOnce() -> crate::nnue::Evaluation,
+) -> i32 {
+    let limit = base.max(0) * REVERSE_FUTILITY_UNCERTAINTY_LIMIT_PERCENT() / 100;
+    if gap < base - limit || gap >= base + limit {
+        return 0;
     }
-    let score = static_eval.saturating_sub(reverse_futility_margin(depth, improving));
-    (score >= beta).then_some((static_eval + beta) / 2)
+    let Some(spread) = evaluate().uncertainty else { return 0 };
+    let delta = spread - REVERSE_FUTILITY_NEUTRAL_SPREAD();
+    let adjustment = base * delta / REVERSE_FUTILITY_UNCERTAINTY_DIVISOR();
+    adjustment.clamp(-limit, limit)
 }
 
 #[inline]
