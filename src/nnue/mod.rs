@@ -29,16 +29,16 @@ const Q0: i16 = 255;
 const Q: i32 = 64;
 const EVAL_SCALE: i64 = 378;
 
-const KING_BUCKETS: usize = 4;
-const KING_LAYOUT: [u8; 64] = [
-    0, 0, 1, 1, 1, 1, 0, 0,
-    2, 2, 2, 2, 2, 2, 2, 2,
-    3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 3, 3, 3, 3, 3,
-    3, 3, 3, 3, 3, 3, 3, 3,
+const KING_BUCKETS: usize = 8;
+const KING_LAYOUT: [u8; 32] = [
+    0, 0, 1, 2,
+    3, 3, 4, 4,
+    5, 5, 6, 6,
+    5, 5, 6, 6,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
 ];
 const PIECE_INPUTS: usize = KING_BUCKETS * 768;
 const INPUT: usize = PIECE_INPUTS + 11;
@@ -55,7 +55,9 @@ fn scale_output(output: i32, skip: i32) -> i32 {
 
 #[inline]
 fn king_bucket(king: Square, perspective: Color) -> usize {
-    KING_LAYOUT[king as usize ^ (56 * perspective as usize)] as usize
+    let rank = king.rank().relative_to(perspective) as usize;
+    let file = king.file() as usize;
+    KING_LAYOUT[4 * rank + file.min(7 - file)] as usize
 }
 
 #[inline]
@@ -80,7 +82,7 @@ struct Network {
     l3b: [i32; HEADS],
 }
 
-const _: () = assert!(size_of::<Network>() == 9_503_104);
+const _: () = assert!(size_of::<Network>() == 18_940_288);
 
 #[repr(align(64))]
 struct OutputWeights([[i32; L3]; HEADS]);
