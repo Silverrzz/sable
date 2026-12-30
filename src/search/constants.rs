@@ -122,6 +122,7 @@ define_tunable_parameters!(
     (SINGULAR_EXTENSION_BASE_MARGIN, singular_extension_base_margin_parameter, i32, 49, 39, 65, 5.0),
     (DOUBLE_SINGULAR_EXTENSION_BASE_MARGIN, double_singular_extension_base_margin_parameter, i32, 0, 0, 256, 16.0),
     (TRIPLE_SINGULAR_EXTENSION_BASE_MARGIN, triple_singular_extension_base_margin_parameter, i32, 118, 90, 150, 12.0),
+    (SINGULAR_EXTENSION_MAX_SPREAD, singular_extension_max_spread_parameter, i32, 312, 240, 384, 8.0),
     (LMR_MIN_DEPTH, lmr_min_depth_parameter, u32, 3, 2, 8, 0.5),
     (LMR_BASE, lmr_base_parameter, i32, 1024, 0, 2048, 64.0),
     (LMR_DEPTH_MOVE_WEIGHT, lmr_depth_move_weight_parameter, i32, 256, 0, 512, 16.0),
