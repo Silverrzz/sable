@@ -1,19 +1,21 @@
-use super::{HEADS, L1, L2, NET, OUTPUT, Q, Q0, scale_output};
+use super::{HEADS, L1, L2, NET, OUTPUT, Q, Q0, accumulator::Perspective, scale_output};
 
 pub(super) const BACKEND_NAME: &str = "scalar";
 
 pub(super) fn feed_forward(
-    us: &[i16; L1],
-    them: &[i16; L1],
+    us: &Perspective,
+    them: &Perspective,
     hmc: &[i16; L1],
     bucket: usize,
 ) -> [i32; HEADS] {
     let mut activations = [0; L1];
     for (values, output) in [us, them].into_iter().zip(activations.chunks_exact_mut(L1 / 2)) {
+        let clipped = |i: usize| {
+            values.psq[i].wrapping_add(values.threats[i]).wrapping_add(hmc[i]).clamp(0, Q0)
+        };
         for (index, activation) in output.iter_mut().enumerate() {
-            let other = index + L1 / 2;
-            let left = values[index].wrapping_add(hmc[index]).clamp(0, Q0);
-            let right = values[other].wrapping_add(hmc[other]).clamp(0, Q0);
+            let left = clipped(index);
+            let right = clipped(index + L1 / 2);
             *activation = (i32::from(left) * i32::from(right)) >> 9;
         }
     }

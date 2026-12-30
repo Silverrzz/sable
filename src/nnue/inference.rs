@@ -2,7 +2,7 @@
 
 use std::mem::MaybeUninit;
 
-use super::{HEADS, L1, L2, L3, NET, OUTPUT, Q, Q0, scale_output};
+use super::{HEADS, L1, L2, L3, NET, OUTPUT, Q, Q0, accumulator::Perspective, scale_output};
 
 #[cfg(target_arch = "aarch64")]
 #[path = "simd/neon.rs"]
@@ -22,8 +22,8 @@ pub(super) const BACKEND_NAME: &str = simd::BACKEND_NAME;
 
 #[inline(always)]
 fn activate_ft(
-    us: &[i16; L1],
-    them: &[i16; L1],
+    us: &Perspective,
+    them: &Perspective,
     hmc: &[i16; L1],
 ) -> [i8; L1] {
     let mut out = MaybeUninit::<[i8; L1]>::uninit();
@@ -34,8 +34,10 @@ fn activate_ft(
     unsafe {
         use simd::i16s::{LANES, add, load, max, min, mulhi_shl7, packus, splat};
 
-        let load_values = |values: &[i16; L1], i| {
-            add(load(values.as_ptr().add(i)), load(hmc.as_ptr().add(i)))
+        let load_values = |values: &Perspective, i| {
+            let psq = load(values.psq.as_ptr().add(i));
+            let threats = load(values.threats.as_ptr().add(i));
+            add(add(psq, threats), load(hmc.as_ptr().add(i)))
         };
         for i in (0..L1 / 2).step_by(2 * simd::i16s::LANES) {
             let mut us1 = load_values(us, i);
@@ -210,9 +212,9 @@ fn propagate_l3(act_l2: &[i32; L3], bucket: usize) -> [i32; HEADS] {
     }
 }
 
-pub fn feed_forward(
-    us: &[i16; L1],
-    them: &[i16; L1],
+pub(super) fn feed_forward(
+    us: &Perspective,
+    them: &Perspective,
     hmc: &[i16; L1],
     bucket: usize,
 ) -> [i32; HEADS] {
