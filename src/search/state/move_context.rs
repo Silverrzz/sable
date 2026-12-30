@@ -16,6 +16,8 @@ impl ContextMove {
 pub(in crate::search) struct MoveContext {
     pub(in crate::search) previous: Option<ContextMove>,
     pub(in crate::search) previous_same_side: Option<ContextMove>,
+    pub(in crate::search) three_plies_ago: Option<ContextMove>,
+    pub(in crate::search) four_plies_ago: Option<ContextMove>,
 }
 
 impl MoveContext {
@@ -27,7 +29,13 @@ impl MoveContext {
         Self {
             previous: Some(ContextMove::new(mv, piece)),
             previous_same_side: self.previous,
+            three_plies_ago: self.previous_same_side,
+            four_plies_ago: self.three_plies_ago,
         }
+    }
+
+    pub(in crate::search) fn continuations(self) -> [Option<ContextMove>; 3] {
+        [self.previous, self.previous_same_side, self.four_plies_ago]
     }
 
     pub(in crate::search) fn without_moves(self) -> Self {
