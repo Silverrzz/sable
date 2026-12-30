@@ -5,7 +5,7 @@ use arrayvec::ArrayVec;
 use crate::{Board, Color, Piece, Square, chess::{self, BitBoard}};
 use Piece::{Bishop, King, Knight, Pawn, Queen, Rook};
 
-use super::{FeatureUpdates, L1, NET, PieceFeature, THREATS, accumulator::Perspective, should_mirror};
+use super::{FeatureUpdates, L1, NET, PieceFeature, THREATS, should_mirror};
 
 const TARGETS: [(Piece, &[Piece]); 5] = [
     (Pawn, &[Pawn, Knight, Rook]),
@@ -68,7 +68,8 @@ static TABLE: LazyLock<Threats> = LazyLock::new(|| {
 
 type ThreatIndices = ArrayVec<usize, { 64 * 8 }>;
 
-struct ThreatDelta {
+#[derive(Debug, Clone)]
+pub(super) struct ThreatDelta {
     attacker: PieceFeature,
     target: PieceFeature,
     add: bool,
@@ -76,7 +77,7 @@ struct ThreatDelta {
 
 const MAX_DELTAS_PER_PIECE: usize = 36;
 const MAX_DELTAS: usize = 4 * MAX_DELTAS_PER_PIECE;
-type ThreatDeltas = ArrayVec<ThreatDelta, MAX_DELTAS>;
+pub(super) type ThreatDeltas = ArrayVec<ThreatDelta, MAX_DELTAS>;
 
 fn feature(board: &Board, sq: Square) -> PieceFeature {
     PieceFeature::new(chess::piece_on(board, sq).unwrap(), chess::color_on(board, sq).unwrap(), sq)
@@ -167,37 +168,36 @@ pub(super) fn refresh(board: &Board, occupied: BitBoard, pov: Color, values: &mu
     accumulate(values, None, &indices, &[]);
 }
 
-pub(super) fn update(
+pub(super) fn collect(
     board: &Board,
     next: &Board,
     updates: FeatureUpdates,
-    parent: &[Perspective; 2],
-    values: &mut [Perspective; 2],
+    deltas: &mut ThreatDeltas,
 ) {
-    let mut deltas = ThreatDeltas::new();
-    collect_changes(board, [updates.sub, updates.sub2], false, &mut deltas);
-    collect_changes(next, [updates.add, updates.add2], true, &mut deltas);
+    deltas.clear();
+    collect_changes(board, [updates.sub, updates.sub2], false, deltas);
+    collect_changes(next, [updates.add, updates.add2], true, deltas);
+}
 
+pub(super) fn update(
+    board: &Board,
+    pov: Color,
+    deltas: &[ThreatDelta],
+    parent: &[i16; L1],
+    values: &mut [i16; L1],
+) {
     let table = &*TABLE;
-    for pov in [Color::White, Color::Black] {
-        let output = &mut values[pov as usize].threats;
-        let flip_next = flip(next, pov);
-        if flip_next != flip(board, pov) {
-            refresh(next, chess::occupied(next), pov, output);
-            continue;
-        }
-
-        let mut adds = ArrayVec::<usize, MAX_DELTAS>::new();
-        let mut subs = ArrayVec::<usize, MAX_DELTAS>::new();
-        for delta in &deltas {
-            if let Some(index) = table.index(delta.attacker, delta.target, pov, flip_next) {
-                if delta.add {
-                    adds.push(index);
-                } else {
-                    subs.push(index);
-                }
+    let flip = flip(board, pov);
+    let mut adds = ArrayVec::<usize, MAX_DELTAS>::new();
+    let mut subs = ArrayVec::<usize, MAX_DELTAS>::new();
+    for delta in deltas {
+        if let Some(index) = table.index(delta.attacker, delta.target, pov, flip) {
+            if delta.add {
+                adds.push(index);
+            } else {
+                subs.push(index);
             }
         }
-        accumulate(output, Some(&parent[pov as usize].threats), &adds, &subs);
     }
+    accumulate(values, Some(parent), &adds, &subs);
 }
