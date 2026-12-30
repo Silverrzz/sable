@@ -43,8 +43,13 @@ pub mod i16s {
 
     pub use std::arch::x86_64::{
         _mm512_loadu_epi16 as load, _mm512_max_epi16 as max, _mm512_min_epi16 as min,
-        _mm512_set1_epi16 as splat, _mm512_storeu_epi16 as store,
+        _mm512_set1_epi16 as splat, _mm512_storeu_epi16 as store, _mm512_sub_epi16 as sub,
     };
+
+    #[target_feature(enable = "avx512bw")]
+    pub unsafe fn load_i8(ptr: *const i8) -> I16Vec {
+        _mm512_cvtepi8_epi16(unsafe { _mm256_loadu_si256(ptr.cast()) })
+    }
 
     #[target_feature(enable = "avx512bw")]
     pub fn add(l: I16Vec, r: I16Vec) -> I16Vec {

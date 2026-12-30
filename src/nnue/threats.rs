@@ -5,7 +5,7 @@ use arrayvec::ArrayVec;
 use crate::{Board, Color, Piece, Square, chess::{self, BitBoard}};
 use Piece::{Bishop, King, Knight, Pawn, Queen, Rook};
 
-use super::{FeatureUpdates, L1, NET, PieceFeature, THREATS, should_mirror};
+use super::{FeatureUpdates, L1, PieceFeature, THREATS, inference::accumulate_threats, should_mirror};
 
 const TARGETS: [(Piece, &[Piece]); 5] = [
     (Pawn, &[Pawn, Knight, Rook]),
@@ -146,27 +146,6 @@ fn collect_square(
     }
 }
 
-fn accumulate(values: &mut [i16; L1], parent: Option<&[i16; L1]>, adds: &[usize], subs: &[usize]) {
-    const BLOCK: usize = 128;
-    const { assert!(L1.is_multiple_of(BLOCK)) };
-    for (i, block) in values.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
-        let mut sums = parent.map_or([0i16; BLOCK], |prev| prev.as_chunks::<BLOCK>().0[i]);
-        for &index in adds {
-            let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
-            for j in 0..BLOCK {
-                sums[j] = sums[j].wrapping_add(i16::from(weights[j]));
-            }
-        }
-        for &index in subs {
-            let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
-            for j in 0..BLOCK {
-                sums[j] = sums[j].wrapping_sub(i16::from(weights[j]));
-            }
-        }
-        *block = sums;
-    }
-}
-
 pub(super) fn refresh(board: &Board, occupied: BitBoard, pov: Color, values: &mut [i16; L1]) {
     let table = &*TABLE;
     let flip = flip(board, pov);
@@ -179,7 +158,7 @@ pub(super) fn refresh(board: &Board, occupied: BitBoard, pov: Color, values: &mu
             }
         }
     }
-    accumulate(values, None, &indices, &[]);
+    accumulate_threats(values, None, &indices, &[]);
 }
 
 pub(super) fn collect(
@@ -230,5 +209,5 @@ pub(super) fn update(
             }
         }
     }
-    accumulate(values, Some(parent), &adds, &subs);
+    accumulate_threats(values, Some(parent), &adds, &subs);
 }

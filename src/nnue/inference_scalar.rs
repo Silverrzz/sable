@@ -2,6 +2,27 @@ use super::{HEADS, L1, L2, NET, OUTPUT, Q, Q0, accumulator::Perspective, scale_o
 
 pub(super) const BACKEND_NAME: &str = "scalar";
 
+pub(super) fn accumulate_threats(values: &mut [i16; L1], parent: Option<&[i16; L1]>, adds: &[usize], subs: &[usize]) {
+    const BLOCK: usize = 128;
+    const { assert!(L1.is_multiple_of(BLOCK)) };
+    for (i, block) in values.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+        let mut sums = parent.map_or([0i16; BLOCK], |prev| prev.as_chunks::<BLOCK>().0[i]);
+        for &index in adds {
+            let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
+            for j in 0..BLOCK {
+                sums[j] = sums[j].wrapping_add(i16::from(weights[j]));
+            }
+        }
+        for &index in subs {
+            let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
+            for j in 0..BLOCK {
+                sums[j] = sums[j].wrapping_sub(i16::from(weights[j]));
+            }
+        }
+        *block = sums;
+    }
+}
+
 pub(super) fn feed_forward(
     us: &Perspective,
     them: &Perspective,
