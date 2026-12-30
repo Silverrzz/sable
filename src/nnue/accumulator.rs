@@ -7,7 +7,9 @@ use crate::{
     pieces::ALL_PIECES,
 };
 
-use super::{FeatureUpdates, HEADS, INPUT, L1, NET, PIECE_INPUTS, PieceFeature, feed_forward};
+use super::{
+    FeatureUpdates, HEADS, INPUT, L1, NET, PIECES_PER_BUCKET, PIECE_INPUTS, PieceFeature, feed_forward,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct FinnyEntry {
@@ -45,12 +47,22 @@ impl Accumulator {
 
     #[inline]
     pub fn heads(&self, board: &Board) -> [i32; HEADS] {
+        self.heads_for_bucket(board, Self::output_bucket(board))
+    }
+
+    #[inline]
+    pub(crate) fn output_bucket(board: &Board) -> usize {
+        (chess::occupied(board).len() as usize - 2) / PIECES_PER_BUCKET
+    }
+
+    #[inline]
+    pub(crate) fn heads_for_bucket(&self, board: &Board, bucket: usize) -> [i32; HEADS] {
         let hmc = usize::from(chess::halfmove_clock(board)).min(100);
-        let bucket = if hmc <= 5 { 0 } else { hmc.div_ceil(10) };
-        let weights = &NET.l0w[PIECE_INPUTS + bucket];
+        let clock = if hmc <= 5 { 0 } else { hmc.div_ceil(10) };
+        let weights = &NET.l0w[PIECE_INPUTS + clock];
         let stm = chess::side_to_move(board);
         const LIMIT: i32 = -crate::evaluation::LOSS_SCORE - crate::search::MAX_ORDERING_PLY as i32 - 1;
-        feed_forward(&self.values[stm as usize], &self.values[!stm as usize], weights)
+        feed_forward(&self.values[stm as usize], &self.values[!stm as usize], weights, bucket)
             .map(|score| score.clamp(-LIMIT, LIMIT))
     }
 
@@ -59,6 +71,7 @@ impl Accumulator {
             Color::White => 1,
             Color::Black => -1,
         };
+        let non_kings = chess::occupied(board).len() as usize - 2;
         let mut contributions = Vec::new();
         for color in [Color::White, Color::Black] {
             for piece in ALL_PIECES {
@@ -75,11 +88,12 @@ impl Accumulator {
                             *value = value.wrapping_sub(weight);
                         }
                     }
+                    let bucket = (non_kings - 1) / PIECES_PER_BUCKET;
                     contributions.push(PieceContribution {
                         square,
                         piece,
                         color,
-                        score_white_cp: (base_score - removed.eval(board)) * sign,
+                        score_white_cp: (base_score - removed.heads_for_bucket(board, bucket)[1]) * sign,
                     });
                 }
             }

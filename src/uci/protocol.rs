@@ -204,6 +204,20 @@ fn push_verbose_eval_summary(out: &mut String, veval: &sable_engine::VerboseEval
         Color::Black => "Black",
     };
 
+    if let Some(heads) = &veval.bucket_heads_stm_cp {
+        let border = "+---------------+---------------+---------------+---------------+\n";
+        out.push('\n');
+        out.push_str(border);
+        out.push_str("| Bucket (STM)  |   10% (cp)    |   50% (cp)    |   90% (cp)    |\n");
+        for (bucket, [low, mean, high]) in heads.iter().enumerate() {
+            let arrow = if bucket == veval.selected_bucket { "->" } else { "  " };
+            out.push_str(&format!(
+                "|    {arrow} {bucket}       |{low:^+15}|{mean:^+15}|{high:^+15}|\n"
+            ));
+        }
+        out.push_str(border);
+    }
+
     let border = "+------------------+--------------------------------------------+\n";
     out.push('\n');
     out.push_str(border);

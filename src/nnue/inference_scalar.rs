@@ -6,6 +6,7 @@ pub(super) fn feed_forward(
     us: &[i16; L1],
     them: &[i16; L1],
     hmc: &[i16; L1],
+    bucket: usize,
 ) -> [i32; HEADS] {
     let mut activations = [0; L1];
     for (values, output) in [us, them].into_iter().zip(activations.chunks_exact_mut(L1 / 2)) {
@@ -17,8 +18,8 @@ pub(super) fn feed_forward(
         }
     }
 
-    let mut l1 = NET.l1b;
-    for (inputs, weights) in activations.as_chunks::<4>().0.iter().zip(&NET.l1w) {
+    let mut l1 = NET.l1b[bucket];
+    for (inputs, weights) in activations.as_chunks::<4>().0.iter().zip(&NET.l1w[bucket]) {
         if *inputs == [0; 4] {
             continue;
         }
@@ -32,13 +33,13 @@ pub(super) fn feed_forward(
         }
     }
 
-    let mut l2 = NET.l2b;
+    let mut l2 = NET.l2b[bucket];
     for (index, &raw) in l1[..L2 - 1].iter().enumerate() {
         let shifted = raw >> 2;
         let clipped = shifted.clamp(0, Q.pow(2));
         let squared = shifted.wrapping_mul(shifted).min(Q.pow(4)) >> 12;
-        let linear_weights = &NET.l2w[index];
-        let squared_weights = &NET.l2w[L2 - 1 + index];
+        let linear_weights = &NET.l2w[bucket][index];
+        let squared_weights = &NET.l2w[bucket][L2 - 1 + index];
         for ((sum, &linear), &quadratic) in l2.iter_mut().zip(linear_weights).zip(squared_weights) {
             *sum = sum
                 .wrapping_add(linear.wrapping_mul(clipped))
@@ -48,7 +49,7 @@ pub(super) fn feed_forward(
 
     let activations = l2.map(|value| value.clamp(0, Q.pow(3)));
     std::array::from_fn(|head| {
-        let output = activations.iter().zip(&OUTPUT.0[head]).fold(NET.l3b[head], |sum, (&value, &weight)| {
+        let output = activations.iter().zip(&OUTPUT.0[bucket][head]).fold(NET.l3b[bucket][head], |sum, (&value, &weight)| {
             sum.wrapping_add(value.wrapping_mul(weight))
         });
         scale_output(output, l1[L2 - 1])

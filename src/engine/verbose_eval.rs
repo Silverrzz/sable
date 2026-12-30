@@ -1,7 +1,7 @@
 use crate::{
     Board, Color, Piece,
     evaluation::{PieceContribution, material_score_for_white},
-    nnue::{Accumulator, Evaluation},
+    nnue::{Accumulator, Evaluation, OUTPUT_BUCKETS},
     pieces::ALL_PIECES,
     search::{StaticEval, StaticEvalSource},
 };
@@ -20,6 +20,8 @@ pub struct VerboseEval {
     pub material_score_white_cp: i32,
     pub nnue_score_white_cp: Option<i32>,
     pub expectiles_stm_cp: Option<[i32; 3]>,
+    pub selected_bucket: usize,
+    pub bucket_heads_stm_cp: Option<[[i32; 3]; OUTPUT_BUCKETS]>,
     pub final_score_stm_cp: i32,
     pub side_to_move: Color,
     pub source: StaticEvalSource,
@@ -42,11 +44,12 @@ pub(super) fn build_verbose_eval(board: &Board, static_eval: StaticEval) -> Verb
     let black_king_square = king_square(board, Color::Black, 60);
     let material_score_white_cp = material_score_for_white(board);
     let nnue_score_white_cp = nnue_score_for_white(board, static_eval);
+    let selected_bucket = Accumulator::output_bucket(board);
     let mut piece_contributions = Vec::new();
-    let expectiles_stm_cp = nnue_score_white_cp.map(|_| {
+    let bucket_heads_stm_cp = nnue_score_white_cp.map(|_| {
         let accumulator = Accumulator::from_board(board);
         piece_contributions = accumulator.piece_contributions(board, static_eval.score_cp);
-        accumulator.heads(board)
+        std::array::from_fn(|bucket| accumulator.heads_for_bucket(board, bucket))
     });
 
     VerboseEval {
@@ -55,7 +58,9 @@ pub(super) fn build_verbose_eval(board: &Board, static_eval: StaticEval) -> Verb
         black_king_square,
         material_score_white_cp,
         nnue_score_white_cp,
-        expectiles_stm_cp,
+        expectiles_stm_cp: bucket_heads_stm_cp.map(|heads| heads[selected_bucket]),
+        selected_bucket,
+        bucket_heads_stm_cp,
         final_score_stm_cp: static_eval.score_cp,
         side_to_move: crate::chess::side_to_move(board),
         source: static_eval.source,

@@ -46,6 +46,8 @@ const L1: usize = 1536;
 const L2: usize = 16;
 const L3: usize = 32;
 const HEADS: usize = 3;
+pub(crate) const OUTPUT_BUCKETS: usize = 8;
+const PIECES_PER_BUCKET: usize = 32usize.div_ceil(OUTPUT_BUCKETS);
 
 fn scale_output(output: i32, skip: i32) -> i32 {
     let skip = i64::from(skip) * i64::from(Q.pow(3) / 256);
@@ -74,29 +76,33 @@ fn should_mirror(sq: Square) -> bool {
 struct Network {
     l0w: [[i16; L1]; INPUT],
     l0b: [i16; L1],
-    l1w: [[i8; L2 * 4]; L1 / 4],
-    l1b: [i32; L2],
-    l2w: [[i32; L3]; (L2 - 1) * 2],
-    l2b: [i32; L3],
-    l3w: [[i32; HEADS]; L3],
-    l3b: [i32; HEADS],
+    l1w: [[[i8; L2 * 4]; L1 / 4]; OUTPUT_BUCKETS],
+    l1b: [[i32; L2]; OUTPUT_BUCKETS],
+    l2w: [[[i32; L3]; (L2 - 1) * 2]; OUTPUT_BUCKETS],
+    l2b: [[i32; L3]; OUTPUT_BUCKETS],
+    l3w: [[[i32; HEADS]; L3]; OUTPUT_BUCKETS],
+    l3b: [[i32; HEADS]; OUTPUT_BUCKETS],
 }
 
-const _: () = assert!(size_of::<Network>() == 18_940_288);
+const _: () = assert!(size_of::<Network>() == 19_143_296);
 
 #[repr(align(64))]
-struct OutputWeights([[i32; L3]; HEADS]);
+struct OutputWeights([[[i32; L3]; HEADS]; OUTPUT_BUCKETS]);
 
 static OUTPUT: OutputWeights = {
-    let mut weights = [[0; L3]; HEADS];
-    let mut i = 0;
-    while i < L3 {
+    let mut weights = [[[0; L3]; HEADS]; OUTPUT_BUCKETS];
+    let mut bucket = 0;
+    while bucket < OUTPUT_BUCKETS {
         let mut head = 0;
         while head < HEADS {
-            weights[head][i] = NET.l3w[i][head];
+            let mut i = 0;
+            while i < L3 {
+                weights[bucket][head][i] = NET.l3w[bucket][i][head];
+                i += 1;
+            }
             head += 1;
         }
-        i += 1;
+        bucket += 1;
     }
     OutputWeights(weights)
 };

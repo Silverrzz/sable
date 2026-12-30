@@ -5,8 +5,8 @@ import hashlib
 import os
 
 def main():
-    name = "lucia"
-    hash = "df0ee8462a870c8745735dbc32afd1b54d986dc135a558a1f96a23d481063d3f"
+    name = "soradurn"
+    hash = "282857c7cc426b665d3ac7a30dcb3fd726a84b4676187876b014afddce274f0a"
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nets", f"{name}.nnue")
 
     os.makedirs(os.path.dirname(path), exist_ok=True)

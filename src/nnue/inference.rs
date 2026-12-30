@@ -82,7 +82,7 @@ fn activate_ft(
 }
 
 #[inline(always)]
-fn propagate_l1(act_ft: &[i8; L1]) -> ([i32; L2 * 2], i32) {
+fn propagate_l1(act_ft: &[i8; L1], bucket: usize) -> ([i32; L2 * 2], i32) {
     const UNROLL: usize = 4;
     const { assert!(L2.is_multiple_of(simd::i32s::LANES)) };
     const { assert!((L1 / 4).is_multiple_of(UNROLL)) };
@@ -117,7 +117,7 @@ fn propagate_l1(act_ft: &[i8; L1]) -> ([i32; L2 * 2], i32) {
                     intermediate[j][i_inner] = simd::i8s::dpbusd(
                         intermediate[j][i_inner],
                         simd::i32s::reinterpret_i8(ft_vec),
-                        simd::i8s::load(NET.l1w[i].as_ptr().add(j * simd::i8s::LANES)),
+                        simd::i8s::load(NET.l1w[bucket][i].as_ptr().add(j * simd::i8s::LANES)),
                     );
                 }
             }
@@ -132,7 +132,7 @@ fn propagate_l1(act_ft: &[i8; L1]) -> ([i32; L2 * 2], i32) {
                 intermediate[j][0] = simd::i8s::dpbusd(
                     intermediate[j][0],
                     simd::i32s::reinterpret_i8(ft_vec),
-                    simd::i8s::load(NET.l1w[i].as_ptr().add(j * simd::i8s::LANES)),
+                    simd::i8s::load(NET.l1w[bucket][i].as_ptr().add(j * simd::i8s::LANES)),
                 )
             }
             i_outer += 1;
@@ -143,7 +143,7 @@ fn propagate_l1(act_ft: &[i8; L1]) -> ([i32; L2 * 2], i32) {
         for i in 0..L2 / simd::i32s::LANES {
             use simd::i32s::*;
 
-            let bias = load(NET.l1b.as_ptr().add(i * LANES));
+            let bias = load(NET.l1b[bucket].as_ptr().add(i * LANES));
 
             let mut sum = splat(0);
             for partial_sum in intermediate[i] {
@@ -164,11 +164,11 @@ fn propagate_l1(act_ft: &[i8; L1]) -> ([i32; L2 * 2], i32) {
     }
 }
 
-fn propagate_l2(act_l1: &[i32; L2 * 2]) -> [i32; L3] {
+fn propagate_l2(act_l1: &[i32; L2 * 2], bucket: usize) -> [i32; L3] {
     use simd::{I32Vec, i32s::*};
     unsafe {
         let mut sums: [I32Vec; L3 / LANES] =
-            std::array::from_fn(|i| load(NET.l2b.as_ptr().add(i * LANES)));
+            std::array::from_fn(|i| load(NET.l2b[bucket].as_ptr().add(i * LANES)));
 
         for (i, &activation) in act_l1
             .as_chunks::<L2>()
@@ -179,7 +179,7 @@ fn propagate_l2(act_l1: &[i32; L2 * 2]) -> [i32; L3] {
         {
             let r = splat(activation);
             for j in 0..L3 / LANES {
-                let l = load(NET.l2w[i].as_ptr().add(j * LANES));
+                let l = load(NET.l2w[bucket][i].as_ptr().add(j * LANES));
                 sums[j] = add(sums[j], mul(l, r));
             }
         }
@@ -194,19 +194,19 @@ fn propagate_l2(act_l1: &[i32; L2 * 2]) -> [i32; L3] {
     }
 }
 
-fn propagate_l3(act_l2: &[i32; L3]) -> [i32; HEADS] {
+fn propagate_l3(act_l2: &[i32; L3], bucket: usize) -> [i32; HEADS] {
     use simd::i32s::*;
     unsafe {
         let mut sums = [splat(0); HEADS];
         for i in (0..L3).step_by(LANES) {
             let l = load(act_l2.as_ptr().add(i));
             for head in 0..HEADS {
-                let r = load(OUTPUT.0[head].as_ptr().add(i));
+                let r = load(OUTPUT.0[bucket][head].as_ptr().add(i));
                 sums[head] = add(sums[head], mul(l, r));
             }
         }
 
-        std::array::from_fn(|head| reduce_add(sums[head]).wrapping_add(NET.l3b[head]))
+        std::array::from_fn(|head| reduce_add(sums[head]).wrapping_add(NET.l3b[bucket][head]))
     }
 }
 
@@ -214,9 +214,10 @@ pub fn feed_forward(
     us: &[i16; L1],
     them: &[i16; L1],
     hmc: &[i16; L1],
+    bucket: usize,
 ) -> [i32; HEADS] {
     let act_ft = activate_ft(us, them, hmc);
-    let (act_l1, skip) = propagate_l1(&act_ft);
-    let act_l2 = propagate_l2(&act_l1);
-    propagate_l3(&act_l2).map(|output| scale_output(output, skip))
+    let (act_l1, skip) = propagate_l1(&act_ft, bucket);
+    let act_l2 = propagate_l2(&act_l1, bucket);
+    propagate_l3(&act_l2, bucket).map(|output| scale_output(output, skip))
 }

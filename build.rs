@@ -20,7 +20,7 @@ fn main() {
         .filter_map(env::var_os)
         .find(|path| !path.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest_dir.join("nets/lucia.nnue"));
+        .unwrap_or_else(|| manifest_dir.join("nets/soradurn.nnue"));
     println!("cargo:rerun-if-changed={}", source.display());
 
     if let Ok(release_id) = env::var("SABLE_RELEASE_ID")
@@ -48,8 +48,8 @@ fn main() {
     });
     assert_eq!(
         bytes.len(),
-        18_940_288,
-        "Expected a packed 6155-input, three-output Lucia network in '{}'",
+        19_143_296,
+        "Expected a packed 6155-input, eight-bucket Soradurn network in '{}'",
         source.display()
     );
     let embedded_hash = fnv1a64(&bytes);
