@@ -100,34 +100,42 @@ impl Threats {
     }
 }
 
-fn collect_changes(board: &Board, changes: [Option<PieceFeature>; 2], add: bool, deltas: &mut ThreatDeltas) {
-    let mut occupied = chess::occupied(board);
-    for changed in changes.into_iter().flatten() {
-        let sq = changed.sq;
-        occupied -= sq.bitboard();
-        for to in attacks(changed.piece, changed.color, sq, occupied) & occupied {
-            deltas.push(ThreatDelta { attacker: changed, target: feature(board, to), add });
+fn collect_square(
+    board: &Board,
+    occupied: BitBoard,
+    sq: Square,
+    old: Option<PieceFeature>,
+    new: Option<PieceFeature>,
+    deltas: &mut ThreatDeltas,
+) {
+    for (piece, add) in [(old, false), (new, true)] {
+        let Some(attacker) = piece else { continue };
+        for to in attacks(attacker.piece, attacker.color, sq, occupied) & occupied {
+            deltas.push(ThreatDelta { attacker, target: feature(board, to), add });
         }
+    }
 
-        let diagonal = chess::get_bishop_moves(sq, occupied) & occupied;
-        let straight = chess::get_rook_moves(sq, occupied) & occupied;
-        let queens = chess::pieces(board, Queen);
-        let sliders = diagonal & (chess::pieces(board, Bishop) | queens)
-            | straight & (chess::pieces(board, Rook) | queens);
-        for from in sliders {
-            let attacker = feature(board, from);
-            deltas.push(ThreatDelta { attacker, target: changed, add });
+    let diagonal = chess::get_bishop_moves(sq, occupied) & occupied;
+    let straight = chess::get_rook_moves(sq, occupied) & occupied;
+    let queens = chess::pieces(board, Queen);
+    let sliders = diagonal & (chess::pieces(board, Bishop) | queens)
+        | straight & (chess::pieces(board, Rook) | queens);
+    let knights = chess::get_knight_moves(sq) & chess::pieces(board, Knight);
+    let white = chess::get_pawn_attacks(sq, Color::Black) & chess::colored_pieces(board, Color::White, Pawn);
+    let black = chess::get_pawn_attacks(sq, Color::White) & chess::colored_pieces(board, Color::Black, Pawn);
+    for from in (sliders | knights | white | black) & occupied {
+        let attacker = feature(board, from);
+        if let Some(target) = old {
+            deltas.push(ThreatDelta { attacker, target, add: false });
+        }
+        if let Some(target) = new {
+            deltas.push(ThreatDelta { attacker, target, add: true });
+        }
+        if sliders.has(from) && (old.is_none() || new.is_none()) {
             let beyond = ((diagonal | straight) & chess::line_squares(from, sq)) - from.bitboard();
             if let Some(to) = beyond.next_square() {
-                deltas.push(ThreatDelta { attacker, target: feature(board, to), add: !add });
+                deltas.push(ThreatDelta { attacker, target: feature(board, to), add: old.is_some() });
             }
-        }
-
-        let knights = chess::get_knight_moves(sq) & chess::pieces(board, Knight);
-        let white = chess::get_pawn_attacks(sq, Color::Black) & chess::colored_pieces(board, Color::White, Pawn);
-        let black = chess::get_pawn_attacks(sq, Color::White) & chess::colored_pieces(board, Color::Black, Pawn);
-        for from in (knights | white | black) & occupied {
-            deltas.push(ThreatDelta { attacker: feature(board, from), target: changed, add });
         }
     }
 }
@@ -175,8 +183,25 @@ pub(super) fn collect(
     deltas: &mut ThreatDeltas,
 ) {
     deltas.clear();
-    collect_changes(board, [updates.sub, updates.sub2], false, deltas);
-    collect_changes(next, [updates.add, updates.add2], true, deltas);
+    let mut occupied = chess::occupied(board);
+    let moved = updates.sub.unwrap();
+    occupied -= moved.sq.bitboard();
+    collect_square(board, occupied, moved.sq, Some(moved), None, deltas);
+
+    let placed = updates.add.unwrap();
+    if let Some(removed) = updates.sub2 {
+        occupied -= removed.sq.bitboard();
+        if removed.sq == placed.sq && updates.add2.is_none() {
+            collect_square(next, occupied, placed.sq, Some(removed), Some(placed), deltas);
+            return;
+        }
+        collect_square(board, occupied, removed.sq, Some(removed), None, deltas);
+    }
+    if let Some(rook) = updates.add2 {
+        collect_square(next, occupied, rook.sq, None, Some(rook), deltas);
+        occupied |= rook.sq.bitboard();
+    }
+    collect_square(next, occupied, placed.sq, None, Some(placed), deltas);
 }
 
 pub(super) fn update(
