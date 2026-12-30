@@ -457,13 +457,28 @@ pub(in crate::search) fn negamax(
             &mut child_stack,
         );
         if scout
-            && child
-                .as_ref()
-                .is_some_and(|child| -child.score > alpha && (reduction > 0 || -child.score < beta))
+            && let Some(result) = child.as_ref()
+            && -result.score > alpha
+            && (reduction > 0 || -result.score < beta)
         {
+            let mut research_depth = full_depth;
+            if reduction > 0
+                && !is_pv_node
+                && !result.repetition_draw
+                && !is_mate_score(result.score)
+                && !is_mate_score(best.score)
+                && (ply as usize) < MAX_ORDERING_PLY
+            {
+                let improvement = -result.score - best.score;
+                if improvement > 40 + 6 * full_depth as i32 {
+                    research_depth += 1;
+                } else if reduction > 1 && improvement < full_depth as i32 {
+                    research_depth = full_depth.saturating_sub(1).max(1);
+                }
+            }
             child = negamax(
                 &mut next,
-                full_depth,
+                research_depth,
                 beta.saturating_neg(),
                 alpha.saturating_neg(),
                 child_pv,
