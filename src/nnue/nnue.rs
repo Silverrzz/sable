@@ -71,6 +71,7 @@ impl Nnue {
 
     #[inline]
     fn update(&mut self, board: &Board) {
+        self.stack[self.cursor].refresh_threats(board, chess::occupied(board));
         for perspective in [Color::White, Color::Black] {
             if self.stack[self.cursor].needs_refresh[perspective as usize] {
                 self.reset(board, perspective);

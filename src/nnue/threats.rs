@@ -5,7 +5,7 @@ use arrayvec::ArrayVec;
 use crate::{Board, Color, Piece, Square, chess::{self, BitBoard}};
 use Piece::{Bishop, King, Knight, Pawn, Queen, Rook};
 
-use super::{L1, NET, THREATS, should_mirror};
+use super::{L1, NET, THREATS, accumulator::Perspective, should_mirror};
 
 const TARGETS: [(Piece, &[Piece]); 5] = [
     (Pawn, &[Pawn, Knight, Rook]),
@@ -100,7 +100,7 @@ fn accumulate(values: &mut [i16; L1], indices: &[usize]) {
     const BLOCK: usize = 128;
     const { assert!(L1.is_multiple_of(BLOCK)) };
     for (i, block) in values.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
-        let mut sums = *block;
+        let mut sums = [0i16; BLOCK];
         for &index in indices {
             let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
             for j in 0..BLOCK {
@@ -111,10 +111,10 @@ fn accumulate(values: &mut [i16; L1], indices: &[usize]) {
     }
 }
 
-pub(super) fn add(board: &Board, occupied: BitBoard, values: &mut [[i16; L1]; 2]) {
+pub(super) fn refresh(board: &Board, occupied: BitBoard, values: &mut [Perspective; 2]) {
     let mut indices = [ThreatIndices::new(), ThreatIndices::new()];
     collect_indices(board, occupied, &mut indices);
     for (values, indices) in values.iter_mut().zip(&indices) {
-        accumulate(values, indices);
+        accumulate(&mut values.threats, indices);
     }
 }

@@ -24,8 +24,14 @@ impl Default for FinnyEntry {
 }
 
 #[derive(Debug, Clone)]
+pub(super) struct Perspective {
+    pub psq: [i16; L1],
+    pub threats: [i16; L1],
+}
+
+#[derive(Debug, Clone)]
 pub struct Accumulator {
-    values: [[i16; L1]; 2],
+    values: [Perspective; 2],
     pub needs_refresh: [bool; 2],
     pub dirty: [bool; 2],
     pub updates: FeatureUpdates,
@@ -37,6 +43,7 @@ impl Accumulator {
         for perspective in [Color::White, Color::Black] {
             accumulator.refresh(board, perspective, &mut FinnyEntry::default());
         }
+        accumulator.refresh_threats(board, chess::occupied(board));
         accumulator
     }
 
@@ -55,20 +62,18 @@ impl Accumulator {
         (chess::occupied(board).len() as usize - 2) / PIECES_PER_BUCKET
     }
 
-    #[inline]
-    pub(crate) fn heads_for_bucket(&self, board: &Board, bucket: usize) -> [i32; HEADS] {
-        self.evaluate(board, bucket, chess::occupied(board))
+    pub(super) fn refresh_threats(&mut self, board: &Board, occupied: BitBoard) {
+        super::threats::refresh(board, occupied, &mut self.values);
     }
 
-    fn evaluate(&self, board: &Board, bucket: usize, occupied: BitBoard) -> [i32; HEADS] {
-        let mut values = self.values;
-        super::threats::add(board, occupied, &mut values);
+    #[inline]
+    pub(crate) fn heads_for_bucket(&self, board: &Board, bucket: usize) -> [i32; HEADS] {
         let hmc = usize::from(chess::halfmove_clock(board)).min(100);
         let clock = if hmc <= 5 { 0 } else { hmc.div_ceil(10) };
         let weights = &NET.l0w[PIECE_INPUTS + clock];
         let stm = chess::side_to_move(board);
         const LIMIT: i32 = -crate::evaluation::LOSS_SCORE - crate::search::MAX_ORDERING_PLY as i32 - 1;
-        feed_forward(&values[stm as usize], &values[!stm as usize], weights, bucket)
+        feed_forward(&self.values[stm as usize], &self.values[!stm as usize], weights, bucket)
             .map(|score| score.clamp(-LIMIT, LIMIT))
     }
 
@@ -89,18 +94,19 @@ impl Accumulator {
                     let feature = PieceFeature::new(piece, color, square);
                     for perspective in [Color::White, Color::Black] {
                         let index = feature.to_index(chess::king(board, perspective), perspective);
-                        let values = &mut removed.values[perspective as usize];
+                        let values = &mut removed.values[perspective as usize].psq;
                         for (value, &weight) in values.iter_mut().zip(&NET.l0w[index]) {
                             *value = value.wrapping_sub(weight);
                         }
                     }
                     let bucket = (non_kings - 1) / PIECES_PER_BUCKET;
                     let occupied = chess::occupied(board) - square.bitboard();
+                    removed.refresh_threats(board, occupied);
                     contributions.push(PieceContribution {
                         square,
                         piece,
                         color,
-                        score_white_cp: (base_score - removed.evaluate(board, bucket, occupied)[1]) * sign,
+                        score_white_cp: (base_score - removed.heads_for_bucket(board, bucket)[1]) * sign,
                     });
                 }
             }
@@ -110,9 +116,9 @@ impl Accumulator {
 
     #[inline]
     pub fn update(&mut self, prev: &Accumulator, king: Square, perspective: Color) {
-        let values = &mut self.values[perspective as usize];
+        let values = &mut self.values[perspective as usize].psq;
         let weights = &NET.l0w;
-        let previous = &prev.values[perspective as usize];
+        let previous = &prev.values[perspective as usize].psq;
         let updates = prev.updates;
         let index = |feature: PieceFeature| feature.to_index(king, perspective);
 
@@ -184,7 +190,7 @@ impl Accumulator {
             *block = sums;
         }
 
-        self.values[perspective as usize] = entry.values;
+        self.values[perspective as usize].psq = entry.values;
         self.dirty[perspective as usize] = false;
         self.needs_refresh[perspective as usize] = false;
     }
@@ -194,7 +200,7 @@ impl Default for Accumulator {
     #[inline]
     fn default() -> Self {
         Self {
-            values: [NET.l0b; 2],
+            values: std::array::from_fn(|_| Perspective { psq: NET.l0b, threats: [0; L1] }),
             dirty: [false; 2],
             needs_refresh: [false; 2],
             updates: FeatureUpdates::default(),
