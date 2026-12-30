@@ -26,15 +26,18 @@ fn attacks(piece: Piece, color: Color, from: Square, occupied: BitBoard) -> BitB
     }
 }
 
+const EXCLUDED: u16 = u16::MAX;
+const _: () = assert!(THREATS <= EXCLUDED as usize);
+
 struct Threats {
-    base: [[[Option<usize>; 2]; 12]; 12],
-    offset: [[usize; 64]; 12],
+    base: [[[u16; 2]; 12]; 12],
+    offset: [[u16; 64]; 12],
     pseudo: [[u64; 64]; 12],
 }
 
 static TABLE: LazyLock<Threats> = LazyLock::new(|| {
     let mut table = Threats {
-        base: [[[None; 2]; 12]; 12],
+        base: [[[EXCLUDED; 2]; 12]; 12],
         offset: [[0; 64]; 12],
         pseudo: [[0; 64]; 12],
     };
@@ -50,19 +53,19 @@ static TABLE: LazyLock<Threats> = LazyLock::new(|| {
                 let mask = attacks(piece, side, Square::index(from), BitBoard::EMPTY);
                 table.offset[attacker][from] = count;
                 table.pseudo[attacker][from] = mask.0;
-                count += mask.len() as usize;
+                count += mask.len() as u16;
             }
             for color in [Color::White, Color::Black] {
                 for &target in targets {
                     let victim = color as usize * 6 + target as usize;
                     let symmetric = piece == target && (piece != Pawn || side != color);
-                    table.base[attacker][victim] = [Some(next), (!symmetric).then_some(next)];
+                    table.base[attacker][victim] = [next, if symmetric { EXCLUDED } else { next }];
                     next += count;
                 }
             }
         }
     }
-    assert_eq!(next, THREATS);
+    assert_eq!(usize::from(next), THREATS);
     table
 });
 
@@ -94,9 +97,12 @@ impl Threats {
         let to = target.sq as usize ^ flip;
         let attacker = usize::from(attacker.color != pov) * 6 + attacker.piece as usize;
         let victim = usize::from(target.color != pov) * 6 + target.piece as usize;
-        let base = self.base[attacker][victim][usize::from(from < to)]?;
+        let base = self.base[attacker][victim][usize::from(from < to)];
+        if base == EXCLUDED {
+            return None;
+        }
         let below = self.pseudo[attacker][from] & ((1u64 << to) - 1);
-        Some(base + self.offset[attacker][from] + below.count_ones() as usize)
+        Some(usize::from(base + self.offset[attacker][from]) + below.count_ones() as usize)
     }
 }
 
