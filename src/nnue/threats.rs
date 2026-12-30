@@ -97,10 +97,17 @@ fn collect_indices(board: &Board, occupied: BitBoard, indices: &mut [ThreatIndic
 }
 
 fn accumulate(values: &mut [i16; L1], indices: &[usize]) {
-    for &index in indices {
-        for (value, &weight) in values.iter_mut().zip(&NET.threatw[index]) {
-            *value = value.wrapping_add(i16::from(weight));
+    const BLOCK: usize = 128;
+    const { assert!(L1.is_multiple_of(BLOCK)) };
+    for (i, block) in values.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+        let mut sums = *block;
+        for &index in indices {
+            let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
+            for j in 0..BLOCK {
+                sums[j] = sums[j].wrapping_add(i16::from(weights[j]));
+            }
         }
+        *block = sums;
     }
 }
 
