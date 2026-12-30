@@ -5,7 +5,7 @@ import hashlib
 import os
 
 def main():
-    name = "khal-sb670"
+    name = "khal"
     hash = "7c2bd61b16a0a27df9b612d4543efa68179b2e2cbe47fd06336485a80efc185a"
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nets", f"{name}.nnue")
 

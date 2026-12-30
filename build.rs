@@ -20,7 +20,7 @@ fn main() {
         .filter_map(env::var_os)
         .find(|path| !path.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest_dir.join("nets/khal-sb670.nnue"));
+        .unwrap_or_else(|| manifest_dir.join("nets/khal.nnue"));
     println!("cargo:rerun-if-changed={}", source.display());
 
     if let Ok(release_id) = env::var("SABLE_RELEASE_ID")
