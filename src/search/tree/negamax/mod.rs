@@ -269,6 +269,17 @@ pub(in crate::search) fn negamax(
         }
     }
 
+    let lmr_uncertainty = if !is_pv_node
+        && depth >= LMR_MIN_DEPTH()
+        && let Some(unc) = cached.and_then(|eval| eval.normalised_uncertainty())
+    {
+        let delta = unc - LMR_NEUTRAL_UNCERTAINTY();
+        let limit = LMR_UNCERTAINTY_LIMIT();
+        (delta * LMR_UNCERTAINTY_WEIGHT()).clamp(-limit, limit)
+    } else {
+        0
+    };
+
     let futility_bound = pruning_eval
         .filter(|_| depth <= FUTILITY_MAX_DEPTH())
         .map(|eval| eval.saturating_add(futility_margin(depth, improving)));
@@ -413,12 +424,13 @@ pub(in crate::search) fn negamax(
                 gives_check,
                 improving,
                 || {
-                    context.ordering().reduction_adjustment(
+                    let history = context.ordering().reduction_adjustment(
                         position.board(),
                         ordered.mv,
                         move_context,
                         ply,
-                    )
+                    );
+                    if gives_check { history } else { history + lmr_uncertainty }
                 },
             )
         };
