@@ -1,5 +1,7 @@
 use std::sync::LazyLock;
 
+use arrayvec::ArrayVec;
+
 use crate::{Board, Color, Piece, Square, chess::{self, BitBoard}};
 use Piece::{Bishop, King, Knight, Pawn, Queen, Rook};
 
@@ -64,7 +66,9 @@ static TABLE: LazyLock<Threats> = LazyLock::new(|| {
     table
 });
 
-pub(super) fn add(board: &Board, occupied: BitBoard, values: &mut [[i16; L1]; 2]) {
+type ThreatIndices = ArrayVec<usize, { 64 * 8 }>;
+
+fn collect_indices(board: &Board, occupied: BitBoard, indices: &mut [ThreatIndices; 2]) {
     let table = &*TABLE;
     let flips = [Color::White, Color::Black].map(|pov| {
         let mirror = should_mirror(chess::king(board, pov));
@@ -86,10 +90,24 @@ pub(super) fn add(board: &Board, occupied: BitBoard, values: &mut [[i16; L1]; 2]
                 };
                 let below = table.pseudo[attacker][from] & ((1u64 << to) - 1);
                 let index = base + table.offset[attacker][from] + below.count_ones() as usize;
-                for (value, &weight) in values[pov as usize].iter_mut().zip(&NET.threatw[index]) {
-                    *value = value.wrapping_add(i16::from(weight));
-                }
+                indices[pov as usize].push(index);
             }
         }
+    }
+}
+
+fn accumulate(values: &mut [i16; L1], indices: &[usize]) {
+    for &index in indices {
+        for (value, &weight) in values.iter_mut().zip(&NET.threatw[index]) {
+            *value = value.wrapping_add(i16::from(weight));
+        }
+    }
+}
+
+pub(super) fn add(board: &Board, occupied: BitBoard, values: &mut [[i16; L1]; 2]) {
+    let mut indices = [ThreatIndices::new(), ThreatIndices::new()];
+    collect_indices(board, occupied, &mut indices);
+    for (values, indices) in values.iter_mut().zip(&indices) {
+        accumulate(values, indices);
     }
 }
