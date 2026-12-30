@@ -1,5 +1,6 @@
 mod accumulator;
 mod feature;
+mod threats;
 #[cfg_attr(
     not(any(
         all(target_arch = "x86_64", target_feature = "avx2"),
@@ -42,7 +43,8 @@ const KING_LAYOUT: [u8; 32] = [
 ];
 const PIECE_INPUTS: usize = KING_BUCKETS * 768;
 const INPUT: usize = PIECE_INPUTS + 11;
-const L1: usize = 1536;
+const THREATS: usize = 60_144;
+const L1: usize = 512;
 const L2: usize = 16;
 const L3: usize = 32;
 const HEADS: usize = 3;
@@ -75,6 +77,7 @@ fn should_mirror(sq: Square) -> bool {
 #[repr(C, align(64))]
 struct Network {
     l0w: [[i16; L1]; INPUT],
+    threatw: [[i8; L1]; THREATS],
     l0b: [i16; L1],
     l1w: [[[i8; L2 * 4]; L1 / 4]; OUTPUT_BUCKETS],
     l1b: [[i32; L2]; OUTPUT_BUCKETS],
@@ -84,7 +87,7 @@ struct Network {
     l3b: [[i32; HEADS]; OUTPUT_BUCKETS],
 }
 
-const _: () = assert!(size_of::<Network>() == 19_143_296);
+const _: () = assert!(size_of::<Network>() == 37_198_464);
 
 #[repr(align(64))]
 struct OutputWeights([[[i32; L3]; HEADS]; OUTPUT_BUCKETS]);
