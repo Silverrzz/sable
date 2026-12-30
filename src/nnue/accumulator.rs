@@ -63,7 +63,13 @@ impl Accumulator {
     }
 
     pub(super) fn refresh_threats(&mut self, board: &Board, occupied: BitBoard) {
-        super::threats::refresh(board, occupied, &mut self.values);
+        for pov in [Color::White, Color::Black] {
+            super::threats::refresh(board, occupied, pov, &mut self.values[pov as usize].threats);
+        }
+    }
+
+    pub(super) fn update_threats(&mut self, parent: &Self, board: &Board, next: &Board) {
+        super::threats::update(board, next, parent.updates, &parent.values, &mut self.values);
     }
 
     #[inline]

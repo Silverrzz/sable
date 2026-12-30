@@ -53,6 +53,7 @@ impl Nnue {
         };
         nnue.reset(board, Color::White);
         nnue.reset(board, Color::Black);
+        nnue.stack[0].refresh_threats(board, chess::occupied(board));
         nnue
     }
 
@@ -71,7 +72,6 @@ impl Nnue {
 
     #[inline]
     fn update(&mut self, board: &Board) {
-        self.stack[self.cursor].refresh_threats(board, chess::occupied(board));
         for perspective in [Color::White, Color::Black] {
             if self.stack[self.cursor].needs_refresh[perspective as usize] {
                 self.reset(board, perspective);
@@ -112,6 +112,7 @@ impl Nnue {
     pub fn make_move(
         &mut self,
         board: &Board,
+        next: &Board,
         mv: Move,
         piece: Piece,
         captured_piece: Option<Piece>,
@@ -154,11 +155,13 @@ impl Nnue {
         if self.cursor == self.stack.len() {
             self.stack.push(Accumulator::default());
         }
-        self.stack[self.cursor].dirty = [true; 2];
-        self.stack[self.cursor].needs_refresh = self.stack[self.cursor - 1].needs_refresh;
+        let [parent, child] = self.stack.get_disjoint_mut([self.cursor - 1, self.cursor]).unwrap();
+        child.update_threats(parent, board, next);
+        child.dirty = [true; 2];
+        child.needs_refresh = parent.needs_refresh;
 
         if piece == Piece::King && refresh_index(src, stm) != refresh_index(dest, stm) {
-            self.stack[self.cursor].needs_refresh[stm as usize] = true;
+            child.needs_refresh[stm as usize] = true;
         }
     }
 

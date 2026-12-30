@@ -75,7 +75,7 @@ impl<'a> Position<'a> {
         prefetch(key);
         let repetition = is_repetition(key, chess::halfmove_clock(&board), &self.state.repetition_keys);
         self.state.repetition_keys.push(key);
-        self.state.nnue.make_move(&self.board, mv, piece, captured);
+        self.state.nnue.make_move(&self.board, &board, mv, piece, captured);
         Position { board, previous_board: Some(&self.board), state: self.state, repetition, undo: true }
     }
 
