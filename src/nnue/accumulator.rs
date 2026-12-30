@@ -57,12 +57,18 @@ impl Accumulator {
 
     #[inline]
     pub(crate) fn heads_for_bucket(&self, board: &Board, bucket: usize) -> [i32; HEADS] {
+        self.evaluate(board, bucket, chess::occupied(board))
+    }
+
+    fn evaluate(&self, board: &Board, bucket: usize, occupied: BitBoard) -> [i32; HEADS] {
+        let mut values = self.values;
+        super::threats::add(board, occupied, &mut values);
         let hmc = usize::from(chess::halfmove_clock(board)).min(100);
         let clock = if hmc <= 5 { 0 } else { hmc.div_ceil(10) };
         let weights = &NET.l0w[PIECE_INPUTS + clock];
         let stm = chess::side_to_move(board);
         const LIMIT: i32 = -crate::evaluation::LOSS_SCORE - crate::search::MAX_ORDERING_PLY as i32 - 1;
-        feed_forward(&self.values[stm as usize], &self.values[!stm as usize], weights, bucket)
+        feed_forward(&values[stm as usize], &values[!stm as usize], weights, bucket)
             .map(|score| score.clamp(-LIMIT, LIMIT))
     }
 
@@ -89,11 +95,12 @@ impl Accumulator {
                         }
                     }
                     let bucket = (non_kings - 1) / PIECES_PER_BUCKET;
+                    let occupied = chess::occupied(board) - square.bitboard();
                     contributions.push(PieceContribution {
                         square,
                         piece,
                         color,
-                        score_white_cp: (base_score - removed.heads_for_bucket(board, bucket)[1]) * sign,
+                        score_white_cp: (base_score - removed.evaluate(board, bucket, occupied)[1]) * sign,
                     });
                 }
             }

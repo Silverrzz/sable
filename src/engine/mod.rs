@@ -78,7 +78,7 @@ impl Engine {
     }
 
     pub fn active_nnue_architecture_id(&self) -> Option<NnueArchitectureId> {
-        Some(NnueArchitectureId::Soradurn)
+        Some(NnueArchitectureId::Khal)
     }
 
     pub fn loaded_nnue_architecture_id(&self) -> Option<NnueArchitectureId> {
