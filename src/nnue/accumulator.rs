@@ -54,8 +54,7 @@ impl Accumulator {
             .map(|score| score.clamp(-LIMIT, LIMIT))
     }
 
-    pub(crate) fn piece_contributions(board: &Board, base_score: i32) -> Vec<PieceContribution> {
-        let accumulator = Self::from_board(board);
+    pub(crate) fn piece_contributions(&self, board: &Board, base_score: i32) -> Vec<PieceContribution> {
         let sign = match chess::side_to_move(board) {
             Color::White => 1,
             Color::Black => -1,
@@ -67,7 +66,7 @@ impl Accumulator {
                     continue;
                 }
                 for square in chess::colored_pieces(board, color, piece) {
-                    let mut removed = accumulator.clone();
+                    let mut removed = self.clone();
                     let feature = PieceFeature::new(piece, color, square);
                     for perspective in [Color::White, Color::Black] {
                         let index = feature.to_index(chess::king(board, perspective), perspective);

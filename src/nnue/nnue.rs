@@ -20,6 +20,21 @@ impl Evaluation {
         let uncertainty = (low <= score && score <= high).then_some(high - low);
         Self { score, uncertainty }
     }
+
+    #[inline]
+    pub(crate) fn normalised_uncertainty(self) -> Option<i32> {
+        const MEDIAN_SPREAD: [i32; 20] = [
+            1006, 898, 810, 819, 800, 706, 597, 461, 369, 364,
+            376, 420, 535, 625, 719, 873, 1090, 1208, 1235, 1287,
+        ];
+
+        let spread = self.uncertainty?;
+        let x = self.score.clamp(-2304, 2559) + 2304;
+        let i = (x / 256) as usize;
+        let delta = MEDIAN_SPREAD[i + 1] - MEDIAN_SPREAD[i];
+        let expected = MEDIAN_SPREAD[i] + ((delta * (x % 256) + 128) >> 8);
+        Some(spread - expected)
+    }
 }
 
 pub struct Nnue {

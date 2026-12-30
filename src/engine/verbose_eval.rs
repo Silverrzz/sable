@@ -30,6 +30,10 @@ impl VerboseEval {
     pub fn uncertainty_cp(&self) -> Option<i32> {
         Evaluation::from_heads(self.expectiles_stm_cp?).uncertainty
     }
+
+    pub fn normalised_uncertainty_cp(&self) -> Option<i32> {
+        Evaluation::from_heads(self.expectiles_stm_cp?).normalised_uncertainty()
+    }
 }
 
 pub(super) fn build_verbose_eval(board: &Board, static_eval: StaticEval) -> VerboseEval {
@@ -38,11 +42,12 @@ pub(super) fn build_verbose_eval(board: &Board, static_eval: StaticEval) -> Verb
     let black_king_square = king_square(board, Color::Black, 60);
     let material_score_white_cp = material_score_for_white(board);
     let nnue_score_white_cp = nnue_score_for_white(board, static_eval);
-    let piece_contributions = if static_eval.source == StaticEvalSource::Nnue {
-        Accumulator::piece_contributions(board, static_eval.score_cp)
-    } else {
-        Vec::new()
-    };
+    let mut piece_contributions = Vec::new();
+    let expectiles_stm_cp = nnue_score_white_cp.map(|_| {
+        let accumulator = Accumulator::from_board(board);
+        piece_contributions = accumulator.piece_contributions(board, static_eval.score_cp);
+        accumulator.heads(board)
+    });
 
     VerboseEval {
         squares,
@@ -50,7 +55,7 @@ pub(super) fn build_verbose_eval(board: &Board, static_eval: StaticEval) -> Verb
         black_king_square,
         material_score_white_cp,
         nnue_score_white_cp,
-        expectiles_stm_cp: nnue_score_white_cp.map(|_| Accumulator::from_board(board).heads(board)),
+        expectiles_stm_cp,
         final_score_stm_cp: static_eval.score_cp,
         side_to_move: crate::chess::side_to_move(board),
         source: static_eval.source,

@@ -203,34 +203,30 @@ fn push_verbose_eval_summary(out: &mut String, veval: &sable_engine::VerboseEval
         Color::White => "White",
         Color::Black => "Black",
     };
-    out.push_str(&format!(
-        "\n King squares: white {wk_file}{wk_rank}, black {bk_file}{bk_rank} -- {stm} to move\n",
-    ));
 
+    let border = "+------------------+--------------------------------------------+\n";
+    out.push('\n');
+    out.push_str(border);
+    let mut row = |label: &str, value: &str| {
+        out.push_str(&format!("| {label:<16} | {value:<42} |\n"));
+    };
+    row("King squares", &format!("White {wk_file}{wk_rank}, Black {bk_file}{bk_rank}"));
+    row("Side to move", stm);
     let mat_pawns = veval.material_score_white_cp as f32 / 100.0;
-    out.push_str(&format!(
-        "\n Material balance    {mat_pawns:+.2} (white side)\n"
-    ));
+    row("Material balance", &format!("{mat_pawns:+.2} (white side)"));
 
     if let Some(nnue_cp) = veval.nnue_score_white_cp {
         let nnue_pawns = nnue_cp as f32 / 100.0;
-        out.push_str(&format!(
-            " NNUE evaluation     {nnue_pawns:+.2} (white side)\n"
-        ));
+        row("NNUE evaluation", &format!("{nnue_pawns:+.2} (white side)"));
     }
 
     if let Some([low, mean, high]) = veval.expectiles_stm_cp {
-        out.push_str(&format!(
-            " Lucia 10/50/90   {low:+} {mean:+} {high:+} cp (side to move)\n"
-        ));
-        if let Some(spread) = veval.uncertainty_cp() {
-            out.push_str(&format!(
-                " Uncertainty         {spread} cp (downside {}, upside {})\n",
-                mean - low, high - mean
-            ));
-        } else {
-            out.push_str(" Uncertainty         unavailable (crossed heads)\n");
-        }
+        let heads = format!("{low:+}/{mean:+}/{high:+}");
+        let uncertainty = match (veval.uncertainty_cp(), veval.normalised_uncertainty_cp()) {
+            (Some(spread), Some(norm)) => format!("{heads} Spread: {spread} Norm: {norm:+}"),
+            _ => format!("{heads} (crossed heads)"),
+        };
+        row("Uncertainty", &uncertainty);
     }
 
     let final_white_cp = match veval.side_to_move {
@@ -242,7 +238,7 @@ fn push_verbose_eval_summary(out: &mut String, veval: &sable_engine::VerboseEval
         StaticEvalSource::Nnue => "with NNUE",
         StaticEvalSource::Terminal => "terminal",
     };
-    out.push_str(&format!(
-        " Final evaluation    {final_pawns:+.2} (white side) [{source_str}]\n\n"
-    ));
+    row("Final evaluation", &format!("{final_pawns:+.2} (white side) [{source_str}]"));
+    out.push_str(border);
+    out.push('\n');
 }
