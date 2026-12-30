@@ -274,12 +274,14 @@ pub(in crate::search) fn negamax(
         .map(|eval| {
             let mut margin = futility_margin(depth, improving);
             let gap = alpha - eval;
-            let limit = margin / 5;
-            if depth <= 2
+            let limit = margin * FUTILITY_UNCERTAINTY_LIMIT_PERCENT() / 100;
+            if depth <= FUTILITY_UNCERTAINTY_MAX_DEPTH()
                 && (margin - limit..margin + limit).contains(&gap)
                 && let Some(upside) = nnue(position).upside
             {
-                margin += (margin * (upside - 220) / 500).clamp(-limit, limit);
+                let delta = upside - FUTILITY_NEUTRAL_UPSIDE();
+                let adjustment = margin * delta / FUTILITY_UNCERTAINTY_DIVISOR();
+                margin += adjustment.clamp(-limit, limit);
             }
             eval.saturating_add(margin)
         });
