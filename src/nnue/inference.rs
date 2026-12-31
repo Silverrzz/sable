@@ -20,6 +20,45 @@ mod simd;
 
 pub(super) const BACKEND_NAME: &str = simd::BACKEND_NAME;
 
+pub(super) fn accumulate_threats(
+    values: &mut [i16; L1],
+    parent: Option<&[i16; L1]>,
+    adds: &[usize],
+    subs: &[usize],
+) {
+    use simd::i16s::{LANES, add, load, load_i8, splat, store, sub};
+
+    const REGISTERS: usize = if LANES == 16 { 8 } else { 16 };
+    const BLOCK: usize = REGISTERS * LANES;
+    const { assert!(L1.is_multiple_of(BLOCK)) };
+
+    unsafe {
+        for offset in (0..L1).step_by(BLOCK) {
+            let mut sums = [splat(0); REGISTERS];
+            if let Some(prev) = parent {
+                for (i, sum) in sums.iter_mut().enumerate() {
+                    *sum = load(prev.as_ptr().add(offset + i * LANES));
+                }
+            }
+            for &index in adds {
+                let row = NET.threatw[index].as_ptr().add(offset);
+                for (i, sum) in sums.iter_mut().enumerate() {
+                    *sum = add(*sum, load_i8(row.add(i * LANES)));
+                }
+            }
+            for &index in subs {
+                let row = NET.threatw[index].as_ptr().add(offset);
+                for (i, sum) in sums.iter_mut().enumerate() {
+                    *sum = sub(*sum, load_i8(row.add(i * LANES)));
+                }
+            }
+            for (i, sum) in sums.into_iter().enumerate() {
+                store(values.as_mut_ptr().add(offset + i * LANES), sum);
+            }
+        }
+    }
+}
+
 #[inline(always)]
 fn activate_ft(
     us: &Perspective,

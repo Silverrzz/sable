@@ -5,7 +5,9 @@ use crate::{
 };
 
 use super::{
-    Accumulator, FeatureUpdates, KING_BUCKETS, PieceFeature, accumulator::FinnyEntry, refresh_index,
+    Accumulator, FeatureUpdates, KING_BUCKETS, PieceFeature,
+    accumulator::{FinnyEntry, ThreatState},
+    refresh_index, should_mirror,
 };
 
 #[derive(Clone, Copy)]
@@ -78,6 +80,26 @@ impl Nnue {
             } else if self.stack[self.cursor].dirty[perspective as usize] {
                 self.update_dirty(board, perspective);
             }
+            self.update_threats(board, perspective);
+        }
+    }
+
+    #[inline]
+    fn update_threats(&mut self, board: &Board, pov: Color) {
+        let mut start = self.cursor;
+        loop {
+            match self.stack[start].threat_state[pov as usize] {
+                ThreatState::Ready => break,
+                ThreatState::Pending => start -= 1,
+                ThreatState::Refresh => {
+                    self.stack[self.cursor].refresh_threats_for(board, chess::occupied(board), pov);
+                    return;
+                }
+            }
+        }
+        for i in start..self.cursor {
+            let [parent, child] = self.stack.get_disjoint_mut([i, i + 1]).unwrap();
+            child.update_threats(parent, board, pov);
         }
     }
 
@@ -156,12 +178,17 @@ impl Nnue {
             self.stack.push(Accumulator::default());
         }
         let [parent, child] = self.stack.get_disjoint_mut([self.cursor - 1, self.cursor]).unwrap();
-        child.update_threats(parent, board, next);
+        child.collect_threats(board, next, updates);
         child.dirty = [true; 2];
         child.needs_refresh = parent.needs_refresh;
 
-        if piece == Piece::King && refresh_index(src, stm) != refresh_index(dest, stm) {
-            child.needs_refresh[stm as usize] = true;
+        if piece == Piece::King {
+            if refresh_index(src, stm) != refresh_index(dest, stm) {
+                child.needs_refresh[stm as usize] = true;
+            }
+            if should_mirror(src) != should_mirror(dest) {
+                child.threat_state[stm as usize] = ThreatState::Refresh;
+            }
         }
     }
 
