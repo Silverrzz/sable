@@ -8,7 +8,7 @@ use crate::search::{
         position::Position,
         position_key::{is_repetition, position_key},
         stack::{PrincipalVariation, SearchStack},
-        transposition::{Bound, TranspositionEntry, rule50_safe_tt_score, score_from_tt},
+        transposition::{Bound, TranspositionEntry, is_mate_score, rule50_safe_tt_score, score_from_tt},
     },
     tree::scoring::terminal_score,
 };
@@ -30,6 +30,9 @@ pub(super) fn tt_cutoff(
         return None;
     }
     let entry_score = score_from_tt(entry.score, stack.ply);
+    if beta > alpha.saturating_add(1) && is_mate_score(entry_score) {
+        return None;
+    }
     match entry.bound {
         Bound::Exact if beta > alpha.saturating_add(1) => {
             let cutoff = tt_cutoff_pv(position, entry.best_move, context, depth);
