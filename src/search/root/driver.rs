@@ -260,6 +260,9 @@ where
     }
 
     context.flush_shared_node_counts();
+    if completed_depth == 0 {
+        best_pv.extend(best_move);
+    }
     let ponder_move = best_pv
         .len()
         .checked_sub(2)

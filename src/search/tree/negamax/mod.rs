@@ -303,7 +303,8 @@ pub(in crate::search) fn negamax(
         }
         found_move = true;
 
-        let prune_see = can_prune_see && Some(ordered.mv) != pv_move;
+        let can_prune_moves = best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD;
+        let prune_see = can_prune_moves && can_prune_see && Some(ordered.mv) != pv_move;
         let checkers = if ordered.is_quiet {
             Some(ordered.checkers(position.board()))
         } else if prune_see
@@ -323,7 +324,7 @@ pub(in crate::search) fn negamax(
         let gives_check = checkers.is_some_and(|checkers| !checkers.is_empty());
 
         let late_quiet = ordered.is_quiet && searched_moves > 0 && !gives_check;
-        if late_quiet && pruning_eval.is_some() {
+        if can_prune_moves && late_quiet && pruning_eval.is_some() {
             if futility_bound.is_some_and(|bound| bound <= alpha) {
                 continue;
             }
@@ -333,7 +334,7 @@ pub(in crate::search) fn negamax(
         }
         if ordered.is_quiet
             && !in_check
-            && best.score > crate::evaluation::LOSS_SCORE + MATE_PRUNING_GUARD
+            && can_prune_moves
             && context.ordering().quiet_pruning_score(
                 position.board(),
                 ordered.mv,

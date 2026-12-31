@@ -278,7 +278,8 @@ pub(in crate::search) fn apply_mate_distance_pruning(
     let ply = ply as i32;
     let worst_score = LOSS_SCORE.saturating_add(ply);
     let best_score = (-LOSS_SCORE).saturating_sub(ply).saturating_sub(1);
+    let pv_window = *beta > alpha.saturating_add(1);
     *alpha = (*alpha).max(worst_score);
-    *beta = (*beta).min(best_score);
+    *beta = (*beta).min(best_score + i32::from(pv_window));
     (*alpha >= *beta).then_some(*alpha)
 }

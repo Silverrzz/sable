@@ -20,7 +20,7 @@ use crate::search::{
         position::Position,
         position_key::{PositionKey, position_key},
         stack::{SearchStack, update_pv},
-        transposition::{Bound, TranspositionEntry, rule50_safe_tt_score, score_from_tt},
+        transposition::{Bound, TranspositionEntry, is_mate_score, rule50_safe_tt_score, score_from_tt},
     },
 };
 
@@ -63,18 +63,16 @@ pub(in crate::search) fn quiescence(
     }
     let alpha_start = alpha;
     if ply as usize >= MAX_ORDERING_PLY {
-        let (score, raw_static_eval) = if in_check {
-            (LOSS_SCORE.saturating_add(ply as i32), None)
-        } else {
-            let raw = position.eval();
-            (
-                context.corrected_static_eval(position.board(), raw, move_context),
-                Some(raw),
-            )
-        };
-        if raw_static_eval.is_some() {
-            context.record_static_eval_at_ply(ply, score);
+        if in_check {
+            return Some(terminal_outcome(
+                super::scoring::terminal_score(position.board(), &movegen, false, ply)
+                    .unwrap_or(DRAW_SCORE),
+                false,
+            ));
         }
+        let raw = position.eval();
+        let score = context.corrected_static_eval(position.board(), raw, move_context);
+        context.record_static_eval_at_ply(ply, score);
         qsearch_store(
             context,
             use_tt,
@@ -83,7 +81,7 @@ pub(in crate::search) fn quiescence(
             alpha_start,
             beta,
             None,
-            raw_static_eval,
+            Some(raw),
             ply,
         );
         return Some(terminal_outcome(score, false));
@@ -144,7 +142,10 @@ pub(in crate::search) fn quiescence(
 
     while let Some(ordered) = moves.next(position.board(), context.ordering()) {
         found_move = true;
-        if in_check && searched_moves >= QSEARCH_MAX_EVASION_MOVES() && Some(ordered.mv) != pv_move
+        if in_check
+            && best.score > LOSS_SCORE + MATE_PRUNING_GUARD
+            && searched_moves >= QSEARCH_MAX_EVASION_MOVES()
+            && Some(ordered.mv) != pv_move
         {
             continue;
         }
@@ -276,6 +277,9 @@ fn qsearch_tt_cutoff(
         return None;
     }
     let score = score_from_tt(entry.score, stack.ply);
+    if beta > alpha.saturating_add(1) && is_mate_score(score) {
+        return None;
+    }
     match entry.bound {
         Bound::Exact => {
             if let Some(mv) = entry
