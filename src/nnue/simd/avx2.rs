@@ -54,8 +54,13 @@ pub mod i16s {
     pub const LANES: usize = size_of::<I16Vec>() / size_of::<i16>();
     pub use std::arch::x86_64::{
         _mm256_max_epi16 as max, _mm256_min_epi16 as min,
-        _mm256_set1_epi16 as splat,
+        _mm256_set1_epi16 as splat, _mm256_sub_epi16 as sub,
     };
+
+    #[target_feature(enable = "avx2")]
+    pub unsafe fn load_i8(ptr: *const i8) -> I16Vec {
+        _mm256_cvtepi8_epi16(unsafe { _mm_loadu_si128(ptr.cast()) })
+    }
 
     #[target_feature(enable = "avx2")]
     pub unsafe fn load(ptr: *const i16) -> I16Vec {

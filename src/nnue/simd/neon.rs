@@ -54,8 +54,13 @@ pub mod i16s {
 
     pub use std::arch::aarch64::{
         vdupq_n_s16 as splat, vld1q_s16 as load, vmaxq_s16 as max, vminq_s16 as min,
-        vst1q_s16 as store,
+        vst1q_s16 as store, vsubq_s16 as sub,
     };
+
+    #[target_feature(enable = "neon")]
+    pub unsafe fn load_i8(ptr: *const i8) -> I16Vec {
+        vmovl_s8(unsafe { vld1_s8(ptr) })
+    }
 
     #[target_feature(enable = "neon")]
     pub fn add(l: I16Vec, r: I16Vec) -> I16Vec {

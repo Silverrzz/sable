@@ -1,19 +1,42 @@
-use super::{HEADS, L1, L2, NET, OUTPUT, Q, Q0, scale_output};
+use super::{HEADS, L1, L2, NET, OUTPUT, Q, Q0, accumulator::Perspective, scale_output};
 
 pub(super) const BACKEND_NAME: &str = "scalar";
 
+pub(super) fn accumulate_threats(values: &mut [i16; L1], parent: Option<&[i16; L1]>, adds: &[usize], subs: &[usize]) {
+    const BLOCK: usize = 128;
+    const { assert!(L1.is_multiple_of(BLOCK)) };
+    for (i, block) in values.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+        let mut sums = parent.map_or([0i16; BLOCK], |prev| prev.as_chunks::<BLOCK>().0[i]);
+        for &index in adds {
+            let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
+            for j in 0..BLOCK {
+                sums[j] = sums[j].wrapping_add(i16::from(weights[j]));
+            }
+        }
+        for &index in subs {
+            let weights = &NET.threatw[index].as_chunks::<BLOCK>().0[i];
+            for j in 0..BLOCK {
+                sums[j] = sums[j].wrapping_sub(i16::from(weights[j]));
+            }
+        }
+        *block = sums;
+    }
+}
+
 pub(super) fn feed_forward(
-    us: &[i16; L1],
-    them: &[i16; L1],
+    us: &Perspective,
+    them: &Perspective,
     hmc: &[i16; L1],
     bucket: usize,
 ) -> [i32; HEADS] {
     let mut activations = [0; L1];
     for (values, output) in [us, them].into_iter().zip(activations.chunks_exact_mut(L1 / 2)) {
+        let clipped = |i: usize| {
+            values.psq[i].wrapping_add(values.threats[i]).wrapping_add(hmc[i]).clamp(0, Q0)
+        };
         for (index, activation) in output.iter_mut().enumerate() {
-            let other = index + L1 / 2;
-            let left = values[index].wrapping_add(hmc[index]).clamp(0, Q0);
-            let right = values[other].wrapping_add(hmc[other]).clamp(0, Q0);
+            let left = clipped(index);
+            let right = clipped(index + L1 / 2);
             *activation = (i32::from(left) * i32::from(right)) >> 9;
         }
     }
